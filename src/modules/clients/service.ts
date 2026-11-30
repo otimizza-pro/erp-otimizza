@@ -4,11 +4,23 @@ import { DocumentService } from "@/modules/documents/service";
 import { deleteContract } from "@/modules/contracts/service";
 import { NotificationService } from "@/modules/notifications/service";
 import { normalizeDocument, validateCPF, validateCNPJ } from "@/shared/cpf-cnpj";
-import { Client, CreateClientDTO, UpdateClientDTO } from "./types";
+import { BusinessSector, Client, CreateClientDTO, UpdateClientDTO } from "./types";
+
+const VALID_SECTORS = new Set<BusinessSector>(["COMERCIO", "SERVICOS", "SAUDE"]);
+
+function normalizeBusinessSector(raw?: BusinessSector | string | null): BusinessSector | null {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+  const upper = String(raw).trim().toUpperCase() as BusinessSector;
+  if (!VALID_SECTORS.has(upper)) {
+    throw new Error("Tipo de negócio inválido. Escolha Comércio, Serviços ou Saúde.");
+  }
+  return upper;
+}
 
 interface DbClientRow {
   id: string;
   type: "PF" | "PJ";
+  business_sector?: BusinessSector | null;
   name: string;
   trade_name: string | null;
   document: string | null;
@@ -47,6 +59,7 @@ function mapClientRow(row: DbClientRow): Client {
   return {
     id: row.id,
     type: row.type,
+    businessSector: row.business_sector ?? null,
     name: row.name,
     tradeName: row.trade_name,
     document: row.document,
@@ -214,20 +227,23 @@ export async function createClient(data: CreateClientDTO): Promise<Client> {
     }
   }
 
+  const businessSector = normalizeBusinessSector(data.businessSector);
+
   const createdClient = await withTransaction(async (client) => {
     const insertSql = `
       INSERT INTO clients (
-        type, name, trade_name, document, email, phone, whatsapp,
+        type, business_sector, name, trade_name, document, email, phone, whatsapp,
         postal_code, street, number, complement, neighborhood, city, state,
         notes, status
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12, $13, $14,
-        $15, 'ACTIVE'
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13, $14, $15,
+        $16, 'ACTIVE'
       ) RETURNING *;
     `;
     const params = [
       data.type,
+      businessSector,
       data.name.trim(),
       data.tradeName?.trim() || null,
       cleanDoc,
@@ -323,10 +339,16 @@ export async function updateClient(id: string, data: UpdateClientDTO): Promise<C
     }
   }
 
+  const requestedSector = data.businessSector !== undefined ? normalizeBusinessSector(data.businessSector) : undefined;
+  if (existing.businessSector && requestedSector !== undefined && requestedSector !== existing.businessSector) {
+    throw new Error("O tipo de negócio (Comércio, Serviços ou Saúde) não pode ser alterado após definido.");
+  }
+
   return await withTransaction(async (client) => {
     const updateSql = `
       UPDATE clients SET
         type = COALESCE($1, type),
+        business_sector = COALESCE(business_sector, $18),
         name = COALESCE($2, name),
         trade_name = $3,
         document = $4,
@@ -364,6 +386,7 @@ export async function updateClient(id: string, data: UpdateClientDTO): Promise<C
       data.notes !== undefined ? data.notes?.trim() || null : existing.notes,
       data.status || null,
       id,
+      existing.businessSector ? null : (requestedSector ?? null),
     ];
 
     const res = await client.query<DbClientRow>(updateSql, params);

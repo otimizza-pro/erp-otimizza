@@ -8,12 +8,18 @@ import { normalizeFrequencyLevel, type FrequencyLevel } from "@/modules/clients/
 import { socialFormats } from "@/modules/clients/content-delivery";
 import { FUNNEL_STAGES, JOURNEY_STAGES } from "@/modules/clients/content-brief";
 import {
+  ALL_BUSINESS_SECTORS,
   DEFAULT_EDITORIAL_PILLARS,
+  EDITORIAL_ANGLES_CATALOG,
+  getAngleRecommendedSectors,
+  getCompatibleFormatsForClient,
+  isAngleCompatibleWithCaptureProfile,
   type EditorialAngleDefinition,
   type FunnelStage,
   type JourneyStage,
   type PillarFunctionRole,
 } from "@/modules/clients/editorial-angles-catalog";
+import { BUSINESS_SECTOR_LABELS, type BusinessSector } from "@/modules/clients/types";
 import { EditorialPlanner } from "@/components/content-studio/editorial-planner";
 import { SocialWorkflowStepper } from "@/components/content-studio/social-workflow-stepper";
 import { EditorialDirectionPanel } from "@/components/content-studio/editorial-direction-panel";
@@ -95,6 +101,7 @@ function EditorialContent() {
   const [activateStarterAngles, setActivateStarterAngles] = useState(true);
 
   const [direction, setDirection] = useState<EditorialDirectionState>(EMPTY_DIRECTION);
+  const [businessSector, setBusinessSector] = useState<BusinessSector | null>(null);
   const [pillars, setPillars] = useState<EditorialPillarItem[]>([]);
   const [lines, setLines] = useState<EditorialAngleLineItem[]>([]);
   const [macroTopics, setMacroTopics] = useState<MacroTopicItem[]>([]);
@@ -133,9 +140,9 @@ function EditorialContent() {
     setTimeout(() => setFeedback(null), 3500);
   };
 
-  const loadData = useCallback(async (clientId: string) => {
+  const loadData = useCallback(async (clientId: string, silent = false) => {
     if (!clientId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [confRes, identRes] = await Promise.all([
@@ -145,6 +152,7 @@ function EditorialContent() {
 
       if (confRes.ok) {
         const confData = await confRes.json();
+        setBusinessSector((confData.businessSector as BusinessSector | null) || null);
         setDirection(normalizeDirectionState(confData.direction));
         setPillars(confData.pillars || []);
         setLines(confData.lines || []);
@@ -181,7 +189,7 @@ function EditorialContent() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Erro ao salvar configuração.");
-      await loadData(activeClientId);
+      await loadData(activeClientId, true);
       return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar configuração.");
@@ -281,11 +289,42 @@ function EditorialContent() {
     }
   };
 
-  const handleActivateCatalogAngle = async (
+  const handleToggleCatalogAngle = async (
     angle: EditorialAngleDefinition,
     targetPillarId: string,
     formats: string[],
+    currentlyActive: boolean,
   ) => {
+    const existing = lines.find(
+      (l) =>
+        l.catalog_angle_key === angle.key ||
+        ((l.pillar_id === targetPillarId ||
+          l.pillar_name.trim().toLowerCase() ===
+            (pillars.find((p) => p.id === targetPillarId)?.name || "").trim().toLowerCase()) &&
+          l.theme.trim().toLowerCase() === angle.name.trim().toLowerCase()),
+    );
+
+    if (currentlyActive) {
+      if (!existing) return;
+      const ok = await postConfig({
+        action: "THEME_VISIBILITY",
+        id: existing.id,
+        archived: true,
+      });
+      if (ok) notifyOk(`Ângulo "${angle.name}" desmarcado. O Brainstorm não usará este ângulo.`);
+      return;
+    }
+
+    if (existing) {
+      const ok = await postConfig({
+        action: "THEME_VISIBILITY",
+        id: existing.id,
+        archived: false,
+      });
+      if (ok) notifyOk(`Ângulo "${angle.name}" selecionado para o Brainstorm!`);
+      return;
+    }
+
     const ok = await postConfig({
       action: "THEME_SAVE",
       pillarId: targetPillarId,
@@ -299,7 +338,7 @@ function EditorialContent() {
       journeyStage: angle.journeyStage,
       isFixedSeries: false,
     });
-    if (ok) notifyOk(`Ângulo "${angle.name}" ativado!`);
+    if (ok) notifyOk(`Ângulo "${angle.name}" selecionado para o Brainstorm!`);
   };
 
   const handleToggleThemeArchive = async (theme: EditorialAngleLineItem) => {
@@ -344,15 +383,6 @@ function EditorialContent() {
       : []),
   ];
 
-  const getThemesForPillar = (pillar: EditorialPillarItem) =>
-    lines.filter((l) => {
-      const matchesPillar =
-        l.pillar_id === pillar.id ||
-        (!l.pillar_id && l.pillar_name.trim().toLowerCase() === pillar.name.trim().toLowerCase());
-      const isActive = showArchived || (l.is_active && !l.archived_at);
-      return matchesPillar && isActive;
-    });
-
   return (
     <div className="min-h-screen bg-zinc-50/60 pb-20">
       {/* Header Sticky */}
@@ -368,6 +398,11 @@ function EditorialContent() {
                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200">
                   {activeCompany.name}
                 </span>
+                {businessSector && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {BUSINESS_SECTOR_LABELS[businessSector]}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
                 Cockpit estratégico: Direção, Captação, Pilares (%), 48 Ângulos e Árvore de Assuntos.
@@ -572,7 +607,42 @@ function EditorialContent() {
                   </div>
                 ) : (
                   activePillars.map((pillar) => {
-                    const pillarAngles = getThemesForPillar(pillar);
+                    const resolvedRole =
+                      pillar.function_role && pillar.function_role !== "CUSTOM"
+                        ? pillar.function_role
+                        : DEFAULT_EDITORIAL_PILLARS.find(
+                            (t) => t.name.toLowerCase() === pillar.name.trim().toLowerCase(),
+                          )?.functionRole;
+                    const catalogAnglesForPillar = resolvedRole
+                      ? EDITORIAL_ANGLES_CATALOG.filter((a) => a.pillarRole === resolvedRole)
+                      : [];
+                    const catalogKeysInPillar = new Set(catalogAnglesForPillar.map((a) => a.key));
+                    const catalogNamesInPillar = new Set(
+                      catalogAnglesForPillar.map((a) => a.name.trim().toLowerCase()),
+                    );
+                    const allLinesForPillar = lines.filter(
+                      (l) =>
+                        l.pillar_id === pillar.id ||
+                        (!l.pillar_id &&
+                          l.pillar_name.trim().toLowerCase() === pillar.name.trim().toLowerCase()),
+                    );
+                    const customAngles = allLinesForPillar.filter((l) => {
+                      const isCatalog =
+                        (l.catalog_angle_key && catalogKeysInPillar.has(l.catalog_angle_key)) ||
+                        catalogNamesInPillar.has(l.theme.trim().toLowerCase());
+                      const isVisible = showArchived || (l.is_active && !l.archived_at);
+                      return !isCatalog && isVisible;
+                    });
+                    const selectedCatalogCount = catalogAnglesForPillar.filter((angle) =>
+                      allLinesForPillar.some(
+                        (l) =>
+                          l.is_active &&
+                          !l.archived_at &&
+                          (l.catalog_angle_key === angle.key ||
+                            l.theme.trim().toLowerCase() === angle.name.trim().toLowerCase()),
+                      ),
+                    ).length;
+
                     return (
                       <section
                         key={pillar.id}
@@ -592,6 +662,11 @@ function EditorialContent() {
                               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
                                 {pillar.weight_percent ?? 0}% da grade
                               </span>
+                              {catalogAnglesForPillar.length > 0 && (
+                                <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                                  {selectedCatalogCount}/{catalogAnglesForPillar.length} no Brainstorm
+                                </span>
+                              )}
                               {pillar.archived_at && (
                                 <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
                                   Arquivado
@@ -613,7 +688,7 @@ function EditorialContent() {
                                 className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
                               >
                                 <Plus className="h-3.5 w-3.5" />
-                                Novo Ângulo
+                                Novo Ângulo Personalizado
                               </button>
                             )}
                             <button
@@ -643,13 +718,132 @@ function EditorialContent() {
                           </div>
                         </header>
 
-                        {pillarAngles.length === 0 ? (
+                        {catalogAnglesForPillar.length === 0 && customAngles.length === 0 ? (
                           <p className="text-xs text-zinc-400 italic">
-                            Nenhum ângulo de abordagem ativo neste pilar. Adicione manualmente ou escolha no Catálogo.
+                            Nenhum ângulo configurado neste pilar. Clique em &ldquo;Novo Ângulo Personalizado&rdquo; para adicionar.
                           </p>
                         ) : (
-                          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                            {pillarAngles.map((angle) => {
+                          <div className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+                            {catalogAnglesForPillar.map((angle) => {
+                              const existingLine = allLinesForPillar.find(
+                                (l) =>
+                                  l.catalog_angle_key === angle.key ||
+                                  l.theme.trim().toLowerCase() === angle.name.trim().toLowerCase(),
+                              );
+                              const isSelected = Boolean(
+                                existingLine && existingLine.is_active && !existingLine.archived_at,
+                              );
+                              const compatible = isAngleCompatibleWithCaptureProfile(
+                                angle,
+                                direction.captureProfile,
+                              );
+                              const formats = getCompatibleFormatsForClient(
+                                angle.recommendedFormats,
+                                direction.captureProfile,
+                              );
+                              const recommendedSectors = getAngleRecommendedSectors(angle.key);
+
+                              return (
+                                <div
+                                  key={angle.key}
+                                  className={`flex flex-col justify-between rounded-xl border p-3.5 space-y-2 transition ${
+                                    isSelected
+                                      ? "border-emerald-300 bg-emerald-50/40"
+                                      : "border-zinc-200 bg-white opacity-80 hover:opacity-100"
+                                  }`}
+                                >
+                                  <div className="space-y-1.5">
+                                    <label className="flex items-start gap-2.5 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        disabled={busy || Boolean(pillar.archived_at)}
+                                        onChange={() =>
+                                          void handleToggleCatalogAngle(
+                                            angle,
+                                            pillar.id,
+                                            formats,
+                                            isSelected,
+                                          )
+                                        }
+                                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                      />
+                                      <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <h3 className="text-xs font-bold text-zinc-900">
+                                            #{angle.number} · {angle.name}
+                                          </h3>
+                                          {existingLine?.is_fixed_series && (
+                                            <span className="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                              <CalendarClock className="h-2.5 w-2.5" />
+                                              Quadro Fixo
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="mt-0.5 text-[11px] text-zinc-600 line-clamp-2">
+                                          {angle.description}
+                                        </p>
+                                      </div>
+                                    </label>
+
+                                    <div className="flex flex-wrap gap-1 pl-6">
+                                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                                        {JOURNEY_STAGES[angle.journeyStage]}
+                                      </span>
+                                      {!compatible && (
+                                        <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                          Requer captação específica
+                                        </span>
+                                      )}
+                                      {isSelected &&
+                                        (existingLine?.preferred_formats || formats).map((f) => (
+                                          <span
+                                            key={f}
+                                            className="rounded bg-white border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600"
+                                          >
+                                            {f}
+                                          </span>
+                                        ))}
+                                    </div>
+                                  </div>
+
+                                  {isSelected && existingLine && (
+                                    <div className="flex items-center justify-between border-t border-emerald-100 pt-2 pl-6">
+                                      <span className="text-[10px] font-semibold text-emerald-700">
+                                        Ativo no Brainstorm
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => openAngleModal(pillar.id, existingLine)}
+                                        className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-zinc-600 hover:bg-emerald-100/70"
+                                      >
+                                        Configurar
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center gap-1 border-t border-zinc-100 pt-2 pl-6">
+                                    {ALL_BUSINESS_SECTORS.map((sec) => {
+                                      const isGoodForSector = recommendedSectors.includes(sec);
+                                      return (
+                                        <span
+                                          key={sec}
+                                          className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                            isGoodForSector
+                                              ? "border-emerald-300 bg-emerald-100 font-semibold text-emerald-800"
+                                              : "border-zinc-200 bg-zinc-100 font-normal text-zinc-400"
+                                          }`}
+                                        >
+                                          {BUSINESS_SECTOR_LABELS[sec]}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {customAngles.map((angle) => {
                               const isArc = !angle.is_active || Boolean(angle.archived_at);
                               return (
                                 <article
@@ -657,23 +851,36 @@ function EditorialContent() {
                                   className={`flex flex-col justify-between rounded-xl border p-3.5 space-y-2 ${
                                     isArc
                                       ? "border-zinc-200 bg-zinc-50 opacity-65"
-                                      : "border-zinc-200 bg-zinc-50/40"
+                                      : "border-emerald-300 bg-emerald-50/40"
                                   }`}
                                 >
                                   <div className="space-y-1.5">
-                                    <div className="flex items-start justify-between gap-2">
-                                      <h3 className="text-xs font-bold text-zinc-900">{angle.theme}</h3>
-                                      {angle.is_fixed_series && (
-                                        <span className="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                                          <CalendarClock className="h-2.5 w-2.5" />
-                                          Quadro Fixo
-                                        </span>
-                                      )}
-                                    </div>
-                                    {angle.objective && (
-                                      <p className="text-[11px] text-zinc-600 line-clamp-2">{angle.objective}</p>
-                                    )}
-                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                    <label className="flex items-start gap-2.5 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={!isArc}
+                                        disabled={busy || Boolean(pillar.archived_at)}
+                                        onChange={() => void handleToggleThemeArchive(angle)}
+                                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                      />
+                                      <div className="flex-1 min-w-0">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <h3 className="text-xs font-bold text-zinc-900">{angle.theme}</h3>
+                                          {angle.is_fixed_series && (
+                                            <span className="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                              <CalendarClock className="h-2.5 w-2.5" />
+                                              Quadro Fixo
+                                            </span>
+                                          )}
+                                        </div>
+                                        {angle.objective && (
+                                          <p className="mt-0.5 text-[11px] text-zinc-600 line-clamp-2">
+                                            {angle.objective}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </label>
+                                    <div className="flex flex-wrap gap-1 pl-6">
                                       {angle.journey_stage && (
                                         <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
                                           {JOURNEY_STAGES[angle.journey_stage]}
@@ -697,13 +904,6 @@ function EditorialContent() {
                                       className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-200/60"
                                     >
                                       Editar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleToggleThemeArchive(angle)}
-                                      className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:bg-zinc-200/60"
-                                    >
-                                      {isArc ? "Restaurar" : "Arquivar"}
                                     </button>
                                   </div>
                                 </article>
@@ -754,7 +954,7 @@ function EditorialContent() {
         activeLines={lines.filter((l) => l.is_active && !l.archived_at)}
         captureProfile={direction.captureProfile}
         busy={busy}
-        onActivateAngle={handleActivateCatalogAngle}
+        onToggleAngle={handleToggleCatalogAngle}
       />
 
       {/* Modal: Aplicar Estrutura Padrão (5 Pilares) + Migração Segura */}

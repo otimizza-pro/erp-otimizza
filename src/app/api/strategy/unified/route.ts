@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db/pool";
 import { requireAdminUser } from "@/lib/auth/require-auth";
 import { StrategySeedService } from "@/modules/strategy/seed";
+import { applyClientStrategyBlockOverrides } from "@/modules/strategy/client-blocks";
+import type { InformationClassification } from "@/modules/strategy/types";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,7 @@ export interface UnifiedStrategyBlock {
   title: string;
   instructions?: string;
   content: { text?: string; list?: string[]; [key: string]: unknown };
-  classification: "DECLARADO" | "DECIDIDO" | "HIPOTESE" | "RECOMENDACAO" | "PENDENTE";
+  classification: InformationClassification;
   dataNature?: string;
   gridWidth?: number;
 }
@@ -551,7 +553,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       company: { id: client.id, name: clientDisplayName, isOtimizza: false },
-      headlines: companyHeadlines,
+      headlines: applyClientStrategyBlockOverrides(companyHeadlines, ci.commercial_profile),
     });
   } catch (err: unknown) {
     console.error("Erro na API de estratégia unificada:", err);

@@ -4,9 +4,9 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
-import { ArrowLeft, Save, Plus, Trash2, AlertCircle, Phone } from "lucide-react";
+import { ArrowLeft, Save, Plus, Trash2, AlertCircle, Phone, Lock } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/whatsapp";
-import { ClientContact } from "@/modules/clients/types";
+import { BUSINESS_SECTOR_OPTIONS, BusinessSector, ClientContact } from "@/modules/clients/types";
 import { toast } from "@/components/ui/toast-provider";
 
 export default function NewClientPage() {
@@ -15,6 +15,7 @@ export default function NewClientPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [type, setType] = useState<"PF" | "PJ">("PJ");
+  const [businessSector, setBusinessSector] = useState<BusinessSector | "">("");
   const [name, setName] = useState("");
   const [tradeName, setTradeName] = useState("");
   const [document, setDocument] = useState("");
@@ -66,6 +67,9 @@ export default function NewClientPage() {
     setError(null);
 
     try {
+      if (!businessSector) {
+        throw new Error("Selecione o segmento de atuação do cliente (Comércio, Serviços ou Saúde).");
+      }
       const validContacts = contacts.filter((c) => c.name.trim() !== "");
 
       const res = await fetch("/api/clients", {
@@ -73,6 +77,7 @@ export default function NewClientPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type,
+          businessSector,
           name,
           tradeName: type === "PJ" ? tradeName : null,
           document,
@@ -164,6 +169,48 @@ export default function NewClientPage() {
               />
               Pessoa Física (Individual / PF)
             </label>
+          </div>
+        </div>
+
+        {/* Segmento de Atuação (Imutável após cadastro) */}
+        <div className="p-6 rounded-2xl bg-white border border-zinc-200/80 shadow-hourline space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-zinc-900">Segmento de Atuação *</h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
+              <Lock className="w-3 h-3" />
+              Não pode ser alterado após o cadastro
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {BUSINESS_SECTOR_OPTIONS.map((opt) => {
+              const selected = businessSector === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setBusinessSector(opt.value)}
+                  className={`text-left rounded-xl border p-3.5 transition cursor-pointer ${
+                    selected
+                      ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20"
+                      : "border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 hover:bg-white"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`text-xs font-bold ${selected ? "text-emerald-900" : "text-zinc-900"}`}>
+                      {opt.label}
+                    </span>
+                    <span
+                      className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center ${
+                        selected ? "border-emerald-600 bg-emerald-600" : "border-zinc-300 bg-white"
+                      }`}
+                    >
+                      {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-500 leading-relaxed">{opt.description}</p>
+                </button>
+              );
+            })}
           </div>
         </div>
 

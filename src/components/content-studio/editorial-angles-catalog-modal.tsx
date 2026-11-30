@@ -3,14 +3,17 @@
 import React, { useMemo, useState } from "react";
 import { Check, Plus, Search, Sparkles, X } from "lucide-react";
 import {
+  ALL_BUSINESS_SECTORS,
   DEFAULT_EDITORIAL_PILLARS,
   EDITORIAL_ANGLES_CATALOG,
+  getAngleRecommendedSectors,
   getCompatibleFormatsForClient,
   isAngleCompatibleWithCaptureProfile,
   type CaptureProfile,
   type EditorialAngleDefinition,
   type PillarFunctionRole,
 } from "@/modules/clients/editorial-angles-catalog";
+import { BUSINESS_SECTOR_LABELS } from "@/modules/clients/types";
 import { JOURNEY_STAGES } from "@/modules/clients/content-brief";
 import type { EditorialAngleLineItem, EditorialPillarItem } from "./editorial-types";
 
@@ -21,7 +24,7 @@ export function EditorialAnglesCatalogModal({
   activeLines,
   captureProfile,
   busy,
-  onActivateAngle,
+  onToggleAngle,
 }: {
   open: boolean;
   onClose: () => void;
@@ -29,7 +32,7 @@ export function EditorialAnglesCatalogModal({
   activeLines: EditorialAngleLineItem[];
   captureProfile?: Partial<CaptureProfile> | null;
   busy: boolean;
-  onActivateAngle: (angle: EditorialAngleDefinition, targetPillarId: string, formats: string[]) => Promise<void>;
+  onToggleAngle: (angle: EditorialAngleDefinition, targetPillarId: string, formats: string[], currentlyActive: boolean) => Promise<void>;
 }) {
   const [roleFilter, setRoleFilter] = useState<"ALL" | Exclude<PillarFunctionRole, "CUSTOM">>("ALL");
   const [search, setSearch] = useState("");
@@ -213,6 +216,23 @@ export function EditorialAnglesCatalogModal({
                           </span>
                         )}
                       </div>
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {ALL_BUSINESS_SECTORS.map((sec) => {
+                          const isGoodForSector = getAngleRecommendedSectors(angle.key).includes(sec);
+                          return (
+                            <span
+                              key={sec}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                isGoodForSector
+                                  ? "border-emerald-300 bg-emerald-100 font-semibold text-emerald-800"
+                                  : "border-zinc-200 bg-zinc-100 font-normal text-zinc-400"
+                              }`}
+                            >
+                              {BUSINESS_SECTOR_LABELS[sec]}
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
@@ -220,19 +240,25 @@ export function EditorialAnglesCatalogModal({
                         {formats.join(" · ")}
                       </span>
                       {isActive ? (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                        <button
+                          type="button"
+                          disabled={busy || !targetPillar}
+                          onClick={() => targetPillar && void onToggleAngle(angle, targetPillar.id, formats, true)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-rose-100 hover:text-rose-800 transition disabled:opacity-50"
+                          title="Clique para desmarcar (Brainstorm não usará este ângulo)"
+                        >
                           <Check className="h-3.5 w-3.5" />
-                          Já ativo
-                        </span>
+                          Selecionado (desmarcar)
+                        </button>
                       ) : (
                         <button
                           type="button"
                           disabled={busy || !targetPillar}
-                          onClick={() => targetPillar && void onActivateAngle(angle, targetPillar.id, formats)}
+                          onClick={() => targetPillar && void onToggleAngle(angle, targetPillar.id, formats, false)}
                           className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          Ativar em {targetPillar?.name || "Pilar"}
+                          Selecionar em {targetPillar?.name || "Pilar"}
                         </button>
                       )}
                     </div>

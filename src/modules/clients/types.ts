@@ -1,5 +1,34 @@
 export type ClientType = "PF" | "PJ";
 export type ClientStatus = "ACTIVE" | "ARCHIVED";
+export type BusinessSector = "COMERCIO" | "SERVICOS" | "SAUDE";
+
+export const BUSINESS_SECTOR_LABELS: Record<BusinessSector, string> = {
+  COMERCIO: "Comércio",
+  SERVICOS: "Serviços",
+  SAUDE: "Saúde",
+};
+
+export const BUSINESS_SECTOR_OPTIONS: Array<{
+  value: BusinessSector;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "COMERCIO",
+    label: "Comércio",
+    description: "Lojas físicas/online, varejo, atacado, produtos, vitrine e giro de estoque.",
+  },
+  {
+    value: "SERVICOS",
+    label: "Serviços",
+    description: "Prestação de serviços, sob medida, consultorias, projetos, obras e B2B/B2C.",
+  },
+  {
+    value: "SAUDE",
+    label: "Saúde",
+    description: "Clínicas, consultórios, médicos, dentistas, psicólogos, estética clínica e bem-estar.",
+  },
+];
 
 export interface ClientContact {
   id?: string;
@@ -17,6 +46,7 @@ export interface ClientContact {
 export interface Client {
   id: string;
   type: ClientType;
+  businessSector?: BusinessSector | null;
   name: string;
   tradeName?: string | null;
   document?: string | null; // Normalizado sem pontuação (11 dígitos para CPF, 14 para CNPJ)
@@ -41,6 +71,7 @@ export interface Client {
 
 export interface CreateClientDTO {
   type: ClientType;
+  businessSector?: BusinessSector | null;
   name: string;
   tradeName?: string | null;
   document?: string | null;

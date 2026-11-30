@@ -5,9 +5,11 @@ import { readJsonResponse } from "@/lib/http/read-json-response";
 interface Field {
   key: string;
   label: string;
-  type?: "text" | "textarea" | "number" | "date" | "datetime-local";
+  type?: "text" | "textarea" | "number" | "date" | "datetime-local" | "select";
   required?: boolean;
   maxLength?: number;
+  options?: Array<{ value: string; label: string }>;
+  emptyLabel?: string;
 }
 
 export function EditRecordAction({
@@ -16,12 +18,14 @@ export function EditRecordAction({
   data,
   fields,
   onSaved,
+  onOpen,
 }: {
   url: string;
   label: string;
   data: Record<string, unknown>;
   fields: Field[];
   onSaved: () => void | Promise<void>;
+  onOpen?: () => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -56,6 +60,7 @@ export function EditRecordAction({
     setDraft(values);
     setError("");
     setOpen(true);
+    void onOpen?.();
   }
 
   async function save(event: React.FormEvent) {
@@ -74,7 +79,7 @@ export function EditRecordAction({
               ? value
                 ? new Date(value).toISOString()
                 : null
-              : field.type === "date"
+              : field.type === "date" || field.type === "select"
               ? value || null
               : value,
           ];
@@ -137,6 +142,21 @@ export function EditRecordAction({
                     value={draft[field.key] || ""}
                     onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
                   />
+                ) : field.type === "select" ? (
+                  <select
+                    className={control}
+                    disabled={busy}
+                    required={field.required}
+                    value={draft[field.key] || ""}
+                    onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
+                  >
+                    <option value="">{field.emptyLabel || "Selecione..."}</option>
+                    {(field.options || []).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
                   <input
                     className={control}

@@ -34,12 +34,41 @@ import {
   UnifiedStrategyBlock,
 } from "@/app/api/strategy/unified/route";
 
+const CLASSIFICATION_OPTIONS = [
+  { id: "DECIDIDO", label: "Decidido" },
+  { id: "DECLARADO", label: "Declarado" },
+  { id: "HIPOTESE", label: "Hipótese" },
+  { id: "RECOMENDACAO", label: "Recomendado" },
+  { id: "INCOMPLETO", label: "Incompleto" },
+] as const;
+
+const CLASSIFICATION_LABELS: Record<string, string> = {
+  DECIDIDO: "Decidido",
+  DECLARADO: "Declarado",
+  HIPOTESE: "Hipótese",
+  RECOMENDACAO: "Recomendado",
+  INCOMPLETO: "Incompleto",
+  PENDENTE: "Incompleto",
+};
+
 const CLASSIFICATION_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   DECIDIDO: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" },
   DECLARADO: { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200" },
   HIPOTESE: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200" },
   RECOMENDACAO: { bg: "bg-zinc-100", text: "text-zinc-800", border: "border-zinc-200" },
+  INCOMPLETO: { bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200" },
   PENDENTE: { bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200" },
+};
+
+const SHORT_HEADLINE_LABELS: Record<string, string> = {
+  DIAGNOSIS: "1. Diagnóstico",
+  BUSINESS: "2. Negócio",
+  GROWTH: "3. Growth",
+  TOOLS: "4. Ferramentas",
+  GOALS: "5. Metas",
+  BUDGETS: "6. Orçamentos",
+  COMPETITORS: "7. Concorrentes",
+  DECISIONS: "8. Decisões",
 };
 
 export default function UnifiedStrategyPage() {
@@ -51,6 +80,7 @@ export default function UnifiedStrategyPage() {
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editText, setEditText] = useState("");
+  const [editClassification, setEditClassification] = useState<UnifiedStrategyBlock["classification"]>("DECIDIDO");
   const [savingBlock, setSavingBlock] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -61,6 +91,7 @@ export default function UnifiedStrategyPage() {
   });
   const [newBlockTitle, setNewBlockTitle] = useState("");
   const [newBlockType, setNewBlockType] = useState("TEXT");
+  const [newBlockClassification, setNewBlockClassification] = useState<UnifiedStrategyBlock["classification"]>("DECIDIDO");
   const [newBlockText, setNewBlockText] = useState("");
   const [creatingBlock, setCreatingBlock] = useState(false);
 
@@ -87,6 +118,7 @@ export default function UnifiedStrategyPage() {
   const handleStartEdit = (block: UnifiedStrategyBlock) => {
     setEditingBlockId(block.id);
     setEditTitle(block.title);
+    setEditClassification(block.classification === "PENDENTE" ? "INCOMPLETO" : block.classification || "DECIDIDO");
     setEditText(
       block.content?.text || (Array.isArray(block.content?.list) ? block.content.list.join("\n") : "")
     );
@@ -107,6 +139,7 @@ export default function UnifiedStrategyPage() {
           id: block.id,
           title: editTitle,
           content: payloadContent,
+          classification: editClassification,
         }),
       });
 
@@ -121,7 +154,9 @@ export default function UnifiedStrategyPage() {
             sections: h.sections.map((s) => ({
               ...s,
               blocks: s.blocks.map((b) =>
-                b.id === block.id ? { ...b, title: editTitle, content: payloadContent } : b
+                b.id === block.id
+                  ? { ...b, title: editTitle, content: payloadContent, classification: editClassification }
+                  : b
               ),
             })),
           }))
@@ -175,7 +210,7 @@ export default function UnifiedStrategyPage() {
           title: newBlockTitle,
           blockType: newBlockType,
           content: { text: newBlockText },
-          classification: "DECIDIDO",
+          classification: newBlockClassification,
         }),
       });
 
@@ -183,6 +218,7 @@ export default function UnifiedStrategyPage() {
         setNewBlockModal({ open: false, sectionId: null });
         setNewBlockTitle("");
         setNewBlockText("");
+        setNewBlockClassification("DECIDIDO");
         loadStrategy();
       } else {
         toast.error("Erro ao criar novo bloco.");
@@ -282,25 +318,26 @@ export default function UnifiedStrategyPage() {
           </div>
         )}
 
-        {/* Barra de Navegação Rápida entre Headlines (Sticky Pill Bar) */}
-        <div className="sticky top-2 z-20 bg-white/95 border border-zinc-200 rounded-2xl p-2 shadow-sm flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
-          {headlines.map((h, idx) => {
+        {/* Barra de Navegação Rápida entre Headlines (Sticky Pill Bar abaixo do header h-16) */}
+        <div className="sticky top-[72px] z-20 bg-white/95 backdrop-blur-md border border-zinc-200 rounded-2xl p-2 shadow-sm flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+          {headlines.map((h) => {
             const Icon = getHeadlineIcon(h.iconName);
             const isActive = activeHeadlineId === h.id;
+            const shortLabel = SHORT_HEADLINE_LABELS[h.code] || h.title.split(". ")[1] || h.title;
 
             return (
               <a
                 key={h.id}
                 href={`#${h.id}`}
                 onClick={() => setActiveHeadlineId(h.id)}
-                className={`px-3 py-1.5 rounded-xl transition shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-xl transition shrink-0 flex items-center gap-1.5 cursor-pointer ${
                   isActive
                     ? "bg-zinc-950 text-white shadow-2xs font-bold"
                     : "text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100"
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? "text-zinc-500" : "text-zinc-400"}`} />
-                <span>{h.title.split(". ")[1] || h.title}</span>
+                <Icon className={`w-3.5 h-3.5 ${isActive ? "text-zinc-300" : "text-zinc-400"}`} />
+                <span>{shortLabel}</span>
               </a>
             );
           })}
@@ -333,7 +370,7 @@ export default function UnifiedStrategyPage() {
                 <section
                   key={headline.id}
                   id={headline.id}
-                  className="bg-white border border-zinc-200/90 rounded-2xl overflow-hidden shadow-2xs scroll-mt-20"
+                  className="bg-white border border-zinc-200/90 rounded-2xl overflow-hidden shadow-2xs scroll-mt-36"
                 >
                   {/* Headline Header Banner */}
                   <div className="p-5 border-b border-zinc-100 bg-gradient-to-r from-zinc-50/90 via-white to-zinc-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -421,11 +458,25 @@ export default function UnifiedStrategyPage() {
                                         </h4>
                                       )}
 
-                                      <span
-                                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 uppercase tracking-wider ${classColors.bg} ${classColors.text} ${classColors.border}`}
-                                      >
-                                        {block.classification}
-                                      </span>
+                                      {isEditing ? (
+                                        <select
+                                          value={editClassification}
+                                          onChange={(e) => setEditClassification(e.target.value as UnifiedStrategyBlock["classification"])}
+                                          className="text-[10px] font-bold px-2 py-1 rounded-lg border border-zinc-200 bg-white text-zinc-800 shrink-0 focus:outline-none"
+                                        >
+                                          {CLASSIFICATION_OPTIONS.map((opt) => (
+                                            <option key={opt.id} value={opt.id}>
+                                              {opt.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : (
+                                        <span
+                                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 uppercase tracking-wider ${classColors.bg} ${classColors.text} ${classColors.border}`}
+                                        >
+                                          {CLASSIFICATION_LABELS[block.classification] || block.classification}
+                                        </span>
+                                      )}
                                     </div>
 
                                     {/* Conteúdo do Bloco */}
@@ -547,17 +598,33 @@ export default function UnifiedStrategyPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Formato do Bloco</label>
-                  <select
-                    value={newBlockType}
-                    onChange={(e) => setNewBlockType(e.target.value)}
-                    className="w-full border border-zinc-300 rounded-lg px-3 py-1.5 focus:ring-1 focus:ring-zinc-300 bg-white"
-                  >
-                    <option value="TEXT">Texto Explicativo</option>
-                    <option value="CALLOUT">Destaque Estratégico (Callout)</option>
-                    <option value="LIST">Lista de Itens</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-zinc-700 mb-1">Formato do Bloco</label>
+                    <select
+                      value={newBlockType}
+                      onChange={(e) => setNewBlockType(e.target.value)}
+                      className="w-full border border-zinc-300 rounded-lg px-3 py-1.5 focus:ring-1 focus:ring-zinc-300 bg-white"
+                    >
+                      <option value="TEXT">Texto Explicativo</option>
+                      <option value="CALLOUT">Destaque Estratégico (Callout)</option>
+                      <option value="LIST">Lista de Itens</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-zinc-700 mb-1">Tag / Status</label>
+                    <select
+                      value={newBlockClassification}
+                      onChange={(e) => setNewBlockClassification(e.target.value as UnifiedStrategyBlock["classification"])}
+                      className="w-full border border-zinc-300 rounded-lg px-3 py-1.5 focus:ring-1 focus:ring-zinc-300 bg-white"
+                    >
+                      {CLASSIFICATION_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div>

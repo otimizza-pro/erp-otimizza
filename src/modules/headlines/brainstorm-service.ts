@@ -1351,7 +1351,7 @@ Retorne SOMENTE JSON: {"thesis_hook":"...","angle":"...","format":"Carrossel|Ree
         content: `CONTEXTO: ${JSON.stringify({
           company: context.company,
           captureProfile: context.identity.capture_profile || null,
-          editorialLines: context.editorialLines.slice(0, 30).map((l) => ({ id: l.id, pillar: l.pillar_name, angle: l.theme })),
+          editorialLines: context.editorialLines.slice(0, 50).map((l) => ({ id: l.id, pillar: l.pillar_name, angle: l.theme })),
           macroTopics: (context.macroTopics || []).map((m) => ({ id: m.id, name: m.name })),
           microTopics: (context.microTopics || []).slice(0, 40).map((mi) => ({ id: mi.id, macro_id: mi.macro_topic_id, name: mi.name })),
         })}

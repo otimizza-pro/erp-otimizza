@@ -24,7 +24,8 @@ export async function GET(request:Request){
  if(!parsed.success)return NextResponse.json({error:"Selecione uma empresa válida."},{status:400});
  try{
   const params=[parsed.data];
-  const [identity,pillars,lines,audiences,macroTopics,microTopics,catalogItems,monthStats]=await Promise.all([
+  const [clientRow,identity,pillars,lines,audiences,macroTopics,microTopics,catalogItems,monthStats]=await Promise.all([
+   query("SELECT business_sector FROM clients WHERE id=$1",params),
    query(`SELECT communication_profile, cycle_objective, brand_defends, brand_criticizes,
                  tone_sliders, mandatory_terms, forbidden_words, regulatory_restrictions,
                  active_channels, visual_guidelines, capture_profile, moment_openness
@@ -46,6 +47,7 @@ export async function GET(request:Request){
   ]);
   const idRow = identity.rows[0];
   return NextResponse.json({
+   businessSector: clientRow.rows[0]?.business_sector || null,
    profile: idRow?.communication_profile || {},
    direction: idRow ? {
     cycleObjective: idRow.cycle_objective || "",
@@ -166,12 +168,19 @@ export async function POST(request:Request){
       pillarMap.set(tpl.functionRole, upserted.rows[0]);
     }
     if (body.activateStarterAngles) {
-      const idRes = await client.query<{ capture_profile: Partial<CaptureProfile> | null }>(
-        "SELECT capture_profile FROM client_identities WHERE client_id=$1",
-        [body.clientId],
-      );
+      const [idRes, clientRes] = await Promise.all([
+        client.query<{ capture_profile: Partial<CaptureProfile> | null }>(
+          "SELECT capture_profile FROM client_identities WHERE client_id=$1",
+          [body.clientId],
+        ),
+        client.query<{ business_sector: "COMERCIO" | "SERVICOS" | "SAUDE" | null }>(
+          "SELECT business_sector FROM clients WHERE id=$1",
+          [body.clientId],
+        ),
+      ]);
       const captureProfile = idRes.rows[0]?.capture_profile || null;
-      const starterAngles = getRecommendedStarterAngles(captureProfile);
+      const businessSector = clientRes.rows[0]?.business_sector || null;
+      const starterAngles = getRecommendedStarterAngles(captureProfile, businessSector);
       for (const angle of starterAngles) {
         const pillar = pillarMap.get(angle.pillarRole);
         if (!pillar) continue;

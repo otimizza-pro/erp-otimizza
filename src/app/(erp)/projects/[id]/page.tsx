@@ -119,6 +119,61 @@ export default function ProjectWorkspacePage({
     deleting: false,
     error: "",
   });
+
+  // Edição de vínculo com contrato
+  const [isEditingContract, setIsEditingContract] = useState<boolean>(false);
+  const [contracts, setContracts] = useState<Array<{ id: string; contractNumber: string; clientName?: string }>>([]);
+  const [loadingContracts, setLoadingContracts] = useState<boolean>(false);
+  const [selectedContractId, setSelectedContractId] = useState<string>("");
+  const [savingContract, setSavingContract] = useState<boolean>(false);
+  const [contractError, setContractError] = useState<string | null>(null);
+
+  const loadAvailableContracts = async () => {
+    if (!project) return;
+    setLoadingContracts(true);
+    try {
+      const qs = project.clientId ? `?clientId=${project.clientId}&status=ACTIVE` : `?status=ACTIVE`;
+      const res = await fetch(`/api/contracts${qs}`);
+      const json = await res.json();
+      const list = Array.isArray(json) ? json : json.contracts || (json.success && json.data) || [];
+      setContracts(list);
+    } catch {
+      setContractError("Erro ao carregar contratos.");
+    } finally {
+      setLoadingContracts(false);
+    }
+  };
+
+  const openEditContract = async () => {
+    if (!project) return;
+    setSelectedContractId(project.contractId || "");
+    setContractError(null);
+    setIsEditingContract(true);
+    await loadAvailableContracts();
+  };
+
+  const handleSaveContract = async () => {
+    if (!project) return;
+    setSavingContract(true);
+    setContractError(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contractId: selectedContractId || null }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Não foi possível atualizar o contrato.");
+      }
+      setProject(data.data);
+      setIsEditingContract(false);
+    } catch (err: unknown) {
+      setContractError(err instanceof Error ? err.message : "Erro ao salvar contrato.");
+    } finally {
+      setSavingContract(false);
+    }
+  };
   const [editingChecklistId, setEditingChecklistId] = useState<string | null>(null);
   const [editingChecklistTitle, setEditingChecklistTitle] = useState<string>("");
   const [savingChecklistId, setSavingChecklistId] = useState<string | null>(null);
@@ -638,7 +693,7 @@ export default function ProjectWorkspacePage({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2"><EditRecordAction url={"/api/projects/"+project.id} label="projeto" data={{name:project.name,description:project.description,startDate:project.startDate,dueDate:project.dueDate,estimatedHours:project.estimatedHours}} fields={[{key:"name",label:"Nome",required:true},{key:"description",label:"Descrição",type:"textarea"},{key:"startDate",label:"Início",type:"date",required:true},{key:"dueDate",label:"Prazo",type:"date",required:true},{key:"estimatedHours",label:"Horas estimadas",type:"number",required:true}]} onSaved={loadProject}/><ArchiveRecordAction url={"/api/projects/"+project.id} archived={!!project.archivedAt} onChanged={loadProject}/></div>
+        <div className="flex flex-wrap gap-2"><EditRecordAction url={"/api/projects/"+project.id} label="projeto" data={{name:project.name,description:project.description,startDate:project.startDate,dueDate:project.dueDate,estimatedHours:project.estimatedHours,contractId:project.contractId || ""}} onOpen={loadAvailableContracts} fields={[{key:"name",label:"Nome",required:true},{key:"description",label:"Descrição",type:"textarea"},{key:"contractId",label:"Contrato vinculado",type:"select",emptyLabel:loadingContracts ? "Carregando contratos..." : "Nenhum contrato vinculado",options:contracts.map((co) => ({ value: co.id, label: `${co.contractNumber}${co.clientName ? ` — ${co.clientName}` : ""}` }))},{key:"startDate",label:"Início",type:"date",required:true},{key:"dueDate",label:"Prazo",type:"date",required:true},{key:"estimatedHours",label:"Horas estimadas",type:"number",required:true}]} onSaved={loadProject}/><ArchiveRecordAction url={"/api/projects/"+project.id} archived={!!project.archivedAt} onChanged={loadProject}/></div>
         {project.clientId && (isEditorialTemplate(project.templateCode, project.templateName) || (project.projectType === "RECURRING" && project.hasEditorialPlan && !isOnboardingTemplate(project.templateCode))) && <ProjectSocialMediaPlan key={project.id} projectId={project.id}
           startDate={project.startDate} archived={Boolean(project.archivedAt)} />}
         {/* Resumo do Projeto (Header Banner) */}
@@ -1141,11 +1196,64 @@ export default function ProjectWorkspacePage({
               <div>
                 <span className="font-semibold text-slate-800 block mb-1">Vínculo de Negócio</span>
                 <p className="text-slate-600">Cliente: {project.clientName || "Projeto Interno"}</p>
-                {project.contractNumber && (
-                  <p className="text-zinc-800 font-medium">Contrato / Assinatura: {project.contractNumber}</p>
+                {!isEditingContract ? (
+                  <div className="flex items-center gap-2 mt-1">
+                    {project.contractNumber ? (
+                      <p className="text-zinc-800 font-medium">Contrato / Assinatura: {project.contractNumber}</p>
+                    ) : (
+                      <p className="text-slate-400">Nenhum contrato vinculado</p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openEditContract}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-800 underline"
+                    >
+                      {project.contractNumber ? "Alterar" : "Vincular contrato"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 space-y-2 max-w-sm">
+                    {loadingContracts ? (
+                      <p className="text-slate-500">Carregando contratos...</p>
+                    ) : (
+                      <select
+                        value={selectedContractId}
+                        onChange={(e) => setSelectedContractId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="">Nenhum contrato vinculado</option>
+                        {contracts.map((co) => (
+                          <option key={co.id} value={co.id}>
+                            {co.contractNumber}{co.clientName ? ` — ${co.clientName}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {contractError && (
+                      <p className="text-rose-600 text-[11px]">{contractError}</p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingContract || loadingContracts}
+                        onClick={handleSaveContract}
+                        className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {savingContract ? "Salvando..." : "Salvar"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingContract}
+                        onClick={() => setIsEditingContract(false)}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {project.templateName && (
-                  <p className="text-slate-600">Modelo / Template: {project.templateName}</p>
+                  <p className="text-slate-600 mt-1">Modelo / Template: {project.templateName}</p>
                 )}
               </div>
 

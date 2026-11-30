@@ -16,9 +16,10 @@ import {
   Mail,
   RefreshCw,
   CheckCircle2,
+  Lock,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/whatsapp";
-import { Client, ClientContact } from "@/modules/clients/types";
+import { BUSINESS_SECTOR_LABELS, BUSINESS_SECTOR_OPTIONS, BusinessSector, Client } from "@/modules/clients/types";
 
 export default function EditClientPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,6 +31,8 @@ export default function EditClientPage() {
   const [success, setSuccess] = useState(false);
 
   const [type, setType] = useState<"PF" | "PJ">("PJ");
+  const [businessSector, setBusinessSector] = useState<BusinessSector | "">("");
+  const [lockedSector, setLockedSector] = useState<BusinessSector | null>(null);
   const [name, setName] = useState("");
   const [tradeName, setTradeName] = useState("");
   const [document, setDocument] = useState("");
@@ -63,6 +66,8 @@ export default function EditClientPage() {
         const data: Client = await res.json();
 
         setType(data.type);
+        setBusinessSector(data.businessSector || "");
+        setLockedSector(data.businessSector ?? null);
         setName(data.name || "");
         setTradeName(data.tradeName || "");
         setDocument(data.document || "");
@@ -140,6 +145,7 @@ export default function EditClientPage() {
 
       const payload = {
         name,
+        ...(!lockedSector && businessSector ? { businessSector } : {}),
         tradeName: tradeName || null,
         document: document || null,
         email: email || null,
@@ -234,6 +240,49 @@ export default function EditClientPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Segmento de Atuação */}
+          <div className="p-6 rounded-2xl bg-white border border-zinc-200/80 shadow-hourline space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-zinc-900">Segmento de Atuação</h2>
+              <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                <Lock className="w-3 h-3" />
+                {lockedSector
+                  ? "Definido no cadastro (não pode ser alterado)"
+                  : "Defina uma única vez (não poderá ser alterado depois)"}
+              </span>
+            </div>
+
+            {lockedSector ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900">
+                <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                {BUSINESS_SECTOR_LABELS[lockedSector]}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {BUSINESS_SECTOR_OPTIONS.map((opt) => {
+                  const selected = businessSector === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setBusinessSector(opt.value)}
+                      className={`text-left rounded-xl border p-3.5 transition cursor-pointer ${
+                        selected
+                          ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20"
+                          : "border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 hover:bg-white"
+                      }`}
+                    >
+                      <span className={`text-xs font-bold ${selected ? "text-emerald-900" : "text-zinc-900"}`}>
+                        {opt.label}
+                      </span>
+                      <p className="mt-1 text-[11px] text-zinc-500">{opt.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Dados Principais */}
           <div className="p-6 rounded-2xl bg-white border border-zinc-200/80 shadow-hourline space-y-4">
             <h2 className="text-sm font-bold text-zinc-900 border-b border-zinc-100 pb-2">

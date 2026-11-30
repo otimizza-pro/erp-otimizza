@@ -1,5 +1,5 @@
 export type DocumentStatus = "RASCUNHO" | "EM_REVISAO" | "APROVADO" | "ARQUIVADO";
-export type InformationClassification = "DECLARADO" | "DECIDIDO" | "HIPOTESE" | "RECOMENDACAO" | "PENDENTE";
+export type InformationClassification = "DECLARADO" | "DECIDIDO" | "HIPOTESE" | "RECOMENDACAO" | "PENDENTE" | "INCOMPLETO";
 export type DataNature = "MANUAL" | "AUTOMATICO" | "SIMULACAO" | "HISTORICO";
 
 export type BlockType =

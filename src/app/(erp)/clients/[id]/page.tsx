@@ -31,7 +31,7 @@ import {
   Trash2,
   Sparkles,
 } from "lucide-react";
-import { Client } from "@/modules/clients/types";
+import { BUSINESS_SECTOR_LABELS, Client } from "@/modules/clients/types";
 import { formatDocument } from "@/shared/cpf-cnpj";
 import { formatMoney } from "@/shared/money";
 import {
@@ -375,6 +375,11 @@ function ClientDetailsContent() {
                 >
                   {client.type}
                 </span>
+                {client.businessSector && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-900 text-white">
+                    {BUSINESS_SECTOR_LABELS[client.businessSector]}
+                  </span>
+                )}
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                     client.status === "ACTIVE"

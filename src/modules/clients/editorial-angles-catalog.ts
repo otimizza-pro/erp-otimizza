@@ -1,5 +1,8 @@
 import type { BrainstormAngleId } from "@/modules/headlines/brainstorm-modes";
 import { socialFormats, type publicationPlatforms } from "./content-delivery";
+import type { BusinessSector } from "./types";
+
+export const ALL_BUSINESS_SECTORS: BusinessSector[] = ["COMERCIO", "SERVICOS", "SAUDE"];
 
 export type FunnelStage = "TOP" | "MIDDLE" | "BOTTOM" | "AFTER_SALE";
 export type JourneyStage = "DISCOVERY" | "PROBLEM" | "CONSIDERATION" | "DECISION" | "RETENTION";
@@ -964,6 +967,61 @@ export const EDITORIAL_ANGLES_CATALOG: EditorialAngleDefinition[] = [
   },
 ];
 
+export const ANGLE_RECOMMENDED_SECTORS: Record<string, BusinessSector[]> = {
+  at_mito_verdade: ["COMERCIO", "SERVICOS", "SAUDE"],
+  at_erro_silencioso: ["COMERCIO", "SERVICOS", "SAUDE"],
+  at_opiniao_impopular: ["SERVICOS", "SAUDE"],
+  at_surfar_na_onda: ["COMERCIO", "SERVICOS", "SAUDE"],
+  at_expectativa_realidade: ["COMERCIO", "SERVICOS"],
+  at_sinais_alerta: ["SERVICOS", "SAUDE"],
+  at_custo_nao_agir: ["SERVICOS", "SAUDE"],
+  at_tradutor_mercado: ["SERVICOS", "SAUDE"],
+  at_lado_b: ["COMERCIO", "SERVICOS"],
+  at_jeito_comum_estrategico: ["SERVICOS", "SAUDE"],
+  au_passo_a_passo: ["COMERCIO", "SERVICOS", "SAUDE"],
+  au_checklist_bolso: ["COMERCIO", "SERVICOS", "SAUDE"],
+  au_raiz_problema: ["SERVICOS", "SAUDE"],
+  au_raio_x_caso: ["SERVICOS", "SAUDE"],
+  au_metodo_proprietario: ["SERVICOS", "SAUDE"],
+  au_comparativo_opcoes: ["COMERCIO", "SERVICOS", "SAUDE"],
+  au_criterios_escolha: ["COMERCIO", "SERVICOS", "SAUDE"],
+  au_anatomia_entrega: ["COMERCIO", "SERVICOS"],
+  au_ajuste_rapido: ["COMERCIO", "SERVICOS", "SAUDE"],
+  au_curadoria_recursos: ["COMERCIO", "SERVICOS"],
+  co_bastidor_real: ["COMERCIO", "SERVICOS", "SAUDE"],
+  co_historia_origem: ["COMERCIO", "SERVICOS", "SAUDE"],
+  co_manifesto_principios: ["SERVICOS", "SAUDE"],
+  co_erro_nosso: ["SERVICOS"],
+  co_audio_broll: ["COMERCIO", "SERVICOS", "SAUDE"],
+  co_quem_faz_acontecer: ["COMERCIO", "SERVICOS", "SAUDE"],
+  co_carta_aberta: ["SERVICOS", "SAUDE"],
+  co_padrao_invisivel: ["COMERCIO", "SERVICOS", "SAUDE"],
+  co_debate_comunidade: ["COMERCIO", "SERVICOS"],
+  ps_estudo_de_caso: ["SERVICOS"],
+  ps_antes_depois: ["COMERCIO", "SERVICOS"],
+  ps_print_comentado: ["COMERCIO", "SERVICOS"],
+  ps_quebra_objecao: ["COMERCIO", "SERVICOS", "SAUDE"],
+  ps_faq_atendimento: ["COMERCIO", "SERVICOS", "SAUDE"],
+  ps_para_quem_nao_e: ["SERVICOS", "SAUDE"],
+  ps_depoimento_video: ["COMERCIO", "SERVICOS"],
+  ps_onboarding_48h: ["SERVICOS", "SAUDE"],
+  ps_marcos_numeros: ["COMERCIO", "SERVICOS", "SAUDE"],
+  ps_linha_do_tempo: ["SERVICOS", "SAUDE"],
+  cv_vitrine_direta: ["COMERCIO", "SERVICOS"],
+  cv_campanha_sazonal: ["COMERCIO", "SERVICOS"],
+  cv_tour_entrega: ["COMERCIO", "SERVICOS", "SAUDE"],
+  cv_qual_plano_escolher: ["COMERCIO", "SERVICOS"],
+  cv_convite_diagnostico: ["SERVICOS", "SAUDE"],
+  cv_aviso_agenda: ["SERVICOS", "SAUDE"],
+  cv_isca_digital: ["COMERCIO", "SERVICOS", "SAUDE"],
+  cv_oferta_entrada: ["COMERCIO", "SERVICOS"],
+  cv_ultimo_empurrao: ["COMERCIO", "SERVICOS"],
+};
+
+export function getAngleRecommendedSectors(angleKey: string): BusinessSector[] {
+  return ANGLE_RECOMMENDED_SECTORS[angleKey] ?? ALL_BUSINESS_SECTORS;
+}
+
 export function findEditorialAngleByKey(key?: string | null): EditorialAngleDefinition | undefined {
   if (!key) return undefined;
   return EDITORIAL_ANGLES_CATALOG.find((angle) => angle.key === key);
@@ -1047,6 +1105,7 @@ export function getCompatibleFormatsForClient(
  */
 export function getRecommendedStarterAngles(
   captureProfile?: Partial<CaptureProfile> | null,
+  businessSector?: BusinessSector | null,
 ): EditorialAngleDefinition[] {
   const roles: Exclude<PillarFunctionRole, "CUSTOM">[] = [
     "ATRACAO",
@@ -1057,7 +1116,10 @@ export function getRecommendedStarterAngles(
   ];
   return roles.flatMap((role) => {
     const compatible = EDITORIAL_ANGLES_CATALOG.filter(
-      (a) => a.pillarRole === role && isAngleCompatibleWithCaptureProfile(a, captureProfile),
+      (a) =>
+        a.pillarRole === role &&
+        isAngleCompatibleWithCaptureProfile(a, captureProfile) &&
+        (!businessSector || getAngleRecommendedSectors(a.key).includes(businessSector)),
     );
     return compatible.slice(0, 3);
   });

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertTriangle, FolderTree, Plus, Archive, Trash2, Edit2 } from "lucide-react";
+import { FieldHint } from "@/components/ui/field-hint";
+import { AlertTriangle, FolderTree, Plus, Archive, Trash2, Edit2, Sparkles, Loader2 } from "lucide-react";
 import { JOURNEY_STAGES } from "@/modules/clients/content-brief";
 import { validateMacroTopicsHealth } from "@/modules/clients/editorial-guardrails";
 import type { JourneyStage } from "@/modules/clients/editorial-angles-catalog";
@@ -25,6 +26,11 @@ export function EditorialTopicsTree({
   onSaveMicro,
   onToggleMicroArchive,
   onDeleteMicro,
+  onGenerateMacroAI,
+  onGenerateMicroAI,
+  onAddInstitutional,
+  generatingMacroAI = false,
+  generatingMicroForId = null,
 }: {
   macroTopics: MacroTopicItem[];
   microTopics: MicroTopicItem[];
@@ -51,6 +57,11 @@ export function EditorialTopicsTree({
   }) => Promise<void>;
   onToggleMicroArchive: (item: MicroTopicItem) => Promise<void>;
   onDeleteMicro: (id: string) => Promise<void>;
+  onGenerateMacroAI: () => Promise<void>;
+  onGenerateMicroAI: (macroTopicId: string) => Promise<void>;
+  onAddInstitutional: () => Promise<void>;
+  generatingMacroAI?: boolean;
+  generatingMicroForId?: string | null;
 }) {
   const [macroModal, setMacroModal] = useState<{
     id?: string;
@@ -81,6 +92,10 @@ export function EditorialTopicsTree({
   );
 
   const visibleMacros = macroTopics.filter((m) => showArchived || !m.archived_at);
+  const hasInstitutional = macroTopics.some(
+    (m) => !m.archived_at && m.name.trim().toLowerCase() === "institucional",
+  );
+  const anyGenerating = generatingMacroAI || Boolean(generatingMicroForId);
 
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-4">
@@ -89,7 +104,9 @@ export function EditorialTopicsTree({
           <div className="flex items-center gap-2">
             <FolderTree className="h-4 w-4 text-emerald-600" />
             <h2 className="text-sm font-bold text-zinc-950">
-              Árvore Temática do Negócio (Assuntos Macro → Micro Assuntos)
+              <FieldHint position="bottom" hint="Grandes territórios de assunto do negócio (Macro) desdobrados em dúvidas e objeções reais (Micro). Alimenta o Brainstorm e o Calendário com IA.">
+                Árvore Temática do Negócio (Assuntos Macro → Micro Assuntos)
+              </FieldHint>
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">
@@ -97,22 +114,49 @@ export function EditorialTopicsTree({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            setMacroModal({
-              name: "",
-              description: "",
-              catalogItemId: "",
-              weightPercent: "",
-            })
-          }
-          className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Novo Assunto Macro
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!hasInstitutional && (
+            <button
+              type="button"
+              disabled={busy || anyGenerating}
+              onClick={() => void onAddInstitutional()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+              title="Adicionar território padrão Institucional com 3 micro assuntos"
+            >
+              <Plus className="h-3.5 w-3.5 text-zinc-500" />
+              Institucional
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || anyGenerating}
+            onClick={() => void onGenerateMacroAI()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+          >
+            {generatingMacroAI ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {generatingMacroAI ? "Gerando..." : "Gerar Macros com IA"}
+          </button>
+          <button
+            type="button"
+            disabled={busy || anyGenerating}
+            onClick={() =>
+              setMacroModal({
+                name: "",
+                description: "",
+                catalogItemId: "",
+                weightPercent: "",
+              })
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Novo Assunto Macro
+          </button>
+        </div>
       </header>
 
       {healthWarnings.length > 0 && (
@@ -227,22 +271,38 @@ export function EditorialTopicsTree({
                       Micro Assuntos ({children.length})
                     </span>
                     {!macro.archived_at && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMicroModal({
-                            macroTopicId: macro.id,
-                            targetAudienceId: "",
-                            name: "",
-                            description: "",
-                            journeyStage: "",
-                          })
-                        }
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
-                      >
-                        <Plus className="h-3 w-3" />
-                        Adicionar Micro Assunto
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={busy || anyGenerating}
+                          onClick={() => void onGenerateMicroAI(macro.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-emerald-700 disabled:opacity-50 cursor-pointer"
+                          title="Gerar novos Micro Assuntos com IA para este território"
+                        >
+                          {generatingMicroForId === macro.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3 text-emerald-600" />
+                          )}
+                          {generatingMicroForId === macro.id ? "Gerando..." : "Gerar com IA"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMicroModal({
+                              macroTopicId: macro.id,
+                              targetAudienceId: "",
+                              name: "",
+                              description: "",
+                              journeyStage: "",
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Adicionar Micro Assunto
+                        </button>
+                      </div>
                     )}
                   </div>
 

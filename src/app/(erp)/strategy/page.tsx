@@ -10,10 +10,10 @@ import type { IdentityAiField } from "@/modules/clients/identity-ai";
 import { CommunicationProfileFields } from "@/components/clients/communication-profile";
 import { CommunicationProfileSchema, emptyCommunicationProfile, type CommunicationProfile } from "@/modules/clients/communication-profile";
 import { ClientAudiencesManager, type ClientAudienceItem } from "@/components/clients/client-audiences-manager";
-import { EditorialPlanner } from "@/components/content-studio/editorial-planner";
 import { ARCHETYPES, normalizeArchetypeId, getArchetypeName } from "@/components/headlines/client-strategy-panel";
 import { type ClientCatalogItem } from "@/modules/clients/catalog-service";
 import { confirmAction } from "@/components/ui/confirm-dialog";
+import { FieldHint } from "@/components/ui/field-hint";
 import {
   Compass,
   Target,
@@ -262,6 +262,9 @@ function StrategyContent() {
   const [newMandatory, setNewMandatory] = useState("");
   const [forbiddenWords, setForbiddenWords] = useState<string[]>([]);
   const [newForbidden, setNewForbidden] = useState("");
+  const [voiceMatrix, setVoiceMatrix] = useState<Array<{ is: string; isNot: string }>>([]);
+  const [newVoiceIs, setNewVoiceIs] = useState("");
+  const [newVoiceIsNot, setNewVoiceIsNot] = useState("");
 
   const [brandHistory, setBrandHistory] = useState("");
   const [brandContext, setBrandContext] = useState("");
@@ -272,7 +275,6 @@ function StrategyContent() {
   // Catalog
   const [catalogItems, setCatalogItems] = useState<ClientCatalogItem[]>([]);
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
-  const [editorialPlannerModalOpen, setEditorialPlannerModalOpen] = useState(false);
   const [editingCatalogItem, setEditingCatalogItem] = useState<ClientCatalogItem | null>(null);
   const [catalogName, setCatalogName] = useState("");
   const [catalogType, setCatalogType] = useState<"SERVICE" | "PRODUCT">("SERVICE");
@@ -352,12 +354,11 @@ function StrategyContent() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (catalogModalOpen) setCatalogModalOpen(false);
-        if (editorialPlannerModalOpen) setEditorialPlannerModalOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [catalogModalOpen, editorialPlannerModalOpen]);
+  }, [catalogModalOpen]);
 
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const loadStrategyData = useCallback(async (clientId: string) => {
@@ -389,6 +390,11 @@ function StrategyContent() {
         setSelectedTones(Array.isArray(idData.toneOfVoice) ? idData.toneOfVoice : []);
         setMandatoryTerms(Array.isArray(idData.mandatoryTerms) ? idData.mandatoryTerms : []);
         setForbiddenWords(Array.isArray(idData.forbiddenWords) ? idData.forbiddenWords : []);
+        setVoiceMatrix(
+          Array.isArray(idData.formatGuidelines?.voiceMatrix)
+            ? idData.formatGuidelines.voiceMatrix
+            : []
+        );
 
         setBrandHistory(idData.brandHistory || "");
         setBrandContext(idData.brandContext || "");
@@ -473,6 +479,11 @@ function StrategyContent() {
       payload.toneOfVoice = selectedTones;
       payload.mandatoryTerms = mandatoryTerms;
       payload.forbiddenWords = forbiddenWords;
+      payload.formatGuidelines = {
+        voiceMatrix: voiceMatrix
+          .map((row) => ({ is: row.is.trim(), isNot: row.isNot.trim() }))
+          .filter((row) => row.is || row.isNot),
+      };
 
       payload.brandHistory = brandHistory;
       payload.brandContext = brandContext;
@@ -561,6 +572,7 @@ function StrategyContent() {
       targetAudiences,
       valueProposition,
       version,
+      voiceMatrix,
       websiteUrl,
       whatsappCta,
     ]
@@ -866,7 +878,9 @@ function StrategyContent() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-semibold text-zinc-700">
-                          Nicho de Mercado & Especialidade
+                          <FieldHint hint="Segmento e foco de atuação do cliente. Direciona exemplos, dores e vocabulário gerados pela IA em todo o sistema.">
+                            Nicho de Mercado & Especialidade
+                          </FieldHint>
                         </label>
                         <IdentityAiButton clientId={activeClientId} field="marketNiche" draft={getAiDraft({ marketNiche })} onApply={(val) => { setMarketNiche(Array.isArray(val) ? val.join("\n") : val); markDirty("marketNiche"); }} />
                       </div>
@@ -883,7 +897,9 @@ function StrategyContent() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-semibold text-zinc-700">
-                          Proposta de Valor / Promessa Central
+                          <FieldHint hint="Resumo de quem a marca ajuda, como e com qual resultado. Base para headlines, propostas comerciais e bio.">
+                            Proposta de Valor / Promessa Central
+                          </FieldHint>
                         </label>
                         <IdentityAiButton clientId={activeClientId} field="valueProposition" draft={getAiDraft({ valueProposition })} onApply={(val) => { setValueProposition(Array.isArray(val) ? val.join("\n") : val); markDirty("valueProposition"); }} />
                       </div>
@@ -901,7 +917,9 @@ function StrategyContent() {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-semibold text-zinc-700">
-                        Promessa Central Detalhada (Core Promise)
+                        <FieldHint hint="A transformação principal e inegociável da entrega. Usada pela IA para ancorar argumentos de venda e autoridade.">
+                          Promessa Central Detalhada (Core Promise)
+                        </FieldHint>
                       </label>
                       <IdentityAiButton clientId={activeClientId} field="valueProposition" draft={getAiDraft({ valueProposition: corePromise })} onApply={(val) => { setCorePromise(Array.isArray(val) ? val.join("\n") : val); markDirty("corePromise"); }} />
                     </div>
@@ -920,7 +938,11 @@ function StrategyContent() {
                 <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-2xs space-y-4">
                   <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-950">Diferenciais Comprovados da Marca</h3>
+                      <h3 className="text-sm font-bold text-zinc-950">
+                        <FieldHint hint="Provas e vantagens reais que separam a marca da concorrência. Alimentam argumentos de conversão e propostas sem inventar dados.">
+                          Diferenciais Comprovados da Marca
+                        </FieldHint>
+                      </h3>
                       <p className="text-xs text-zinc-500 mt-0.5">
                         O que torna o cliente único e inimitável perante a concorrência.
                       </p>
@@ -1182,7 +1204,9 @@ function StrategyContent() {
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          Termos Obrigatórios (Vocabulário da Marca)
+                          <FieldHint hint="Expressões que precisam aparecer na comunicação (ex.: registro profissional, método). Sincronizado com a Linha Editorial.">
+                            Termos Obrigatórios (Vocabulário da Marca)
+                          </FieldHint>
                         </label>
                         <IdentityAiButton
                           clientId={activeClientId}
@@ -1252,7 +1276,9 @@ function StrategyContent() {
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
                           <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                          Palavras Proibidas (Filtros de Exclusão)
+                          <FieldHint hint="Palavras bloqueadas por ética ou posicionamento (ex.: garantido, milagre). A IA evita usar e o sistema alerta antes de aprovar.">
+                            Palavras Proibidas (Filtros de Exclusão)
+                          </FieldHint>
                         </label>
                         <IdentityAiButton
                           clientId={activeClientId}
@@ -1318,6 +1344,96 @@ function StrategyContent() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Matriz "É / Não É" (This, But Not That) */}
+                  <div className="pt-5 border-t border-zinc-100 space-y-3">
+                    <div>
+                      <h3 className="text-xs font-bold text-zinc-900">
+                        <FieldHint hint="Técnica de branding (This, But Not That): define o limite exato do tom para evitar textos genéricos ou exagerados pela IA.">
+                          Matriz &ldquo;É / Não É&rdquo; (This, But Not That)
+                        </FieldHint>
+                      </h3>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Defina de 3 a 5 contrastes diretos para calibrar a IA e o time (ex.: <em>É acessível</em>, mas <em>não é informal/gíria</em>).
+                      </p>
+                    </div>
+
+                    {voiceMatrix.length > 0 && (
+                      <div className="space-y-2">
+                        {voiceMatrix.map((row, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5"
+                          >
+                            <div className="flex items-center gap-2 rounded-lg bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 text-xs text-emerald-950">
+                              <span className="font-bold text-emerald-700 shrink-0">É:</span>
+                              <span className="truncate">{row.is || "—"}</span>
+                            </div>
+                            <div className="flex items-center gap-2 rounded-lg bg-rose-50/80 border border-rose-200 px-2.5 py-1.5 text-xs text-rose-950">
+                              <span className="font-bold text-rose-700 shrink-0">Não é:</span>
+                              <span className="truncate">{row.isNot || "—"}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVoiceMatrix((prev) => prev.filter((_, i) => i !== idx));
+                                markDirty("formatGuidelines");
+                              }}
+                              className="p-1.5 rounded-lg text-zinc-400 hover:bg-rose-50 hover:text-rose-600 transition justify-self-end"
+                              title="Remover contraste"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                      <input
+                        type="text"
+                        placeholder="A marca É... (ex.: Acessível e didática)"
+                        value={newVoiceIs}
+                        onChange={(e) => setNewVoiceIs(e.target.value)}
+                        className="px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Mas NÃO É... (ex.: Informal ou cheia de gírias)"
+                        value={newVoiceIsNot}
+                        onChange={(e) => setNewVoiceIsNot(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && (newVoiceIs.trim() || newVoiceIsNot.trim())) {
+                            e.preventDefault();
+                            setVoiceMatrix((prev) => [
+                              ...prev,
+                              { is: newVoiceIs.trim(), isNot: newVoiceIsNot.trim() },
+                            ]);
+                            setNewVoiceIs("");
+                            setNewVoiceIsNot("");
+                            markDirty("formatGuidelines");
+                          }
+                        }}
+                        className="px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newVoiceIs.trim() && !newVoiceIsNot.trim()) return;
+                          setVoiceMatrix((prev) => [
+                            ...prev,
+                            { is: newVoiceIs.trim(), isNot: newVoiceIsNot.trim() },
+                          ]);
+                          setNewVoiceIs("");
+                          setNewVoiceIsNot("");
+                          markDirty("formatGuidelines");
+                        }}
+                        className="px-3 py-2 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                      >
+                        Adicionar
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1345,7 +1461,9 @@ function StrategyContent() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-bold text-zinc-800">
-                          Arquétipo de Marca Principal
+                          <FieldHint hint="Modelo dos 12 Arquétipos (Carl Jung / Margaret Mark): define a personalidade central da marca (Voz) que guia toda a comunicação e a IA.">
+                            Arquétipo de Marca Principal
+                          </FieldHint>
                         </label>
                         <IdentityAiButton
                           clientId={activeClientId}
@@ -1380,7 +1498,9 @@ function StrategyContent() {
 
                     <div>
                       <label className="text-xs font-bold text-zinc-800 block mb-1">
-                        Arquétipo Secundário (Complementar)
+                        <FieldHint hint="Nuance secundária do modelo de Jung/Mark para equilibrar a voz principal (ex.: Sábio + Cuidador = técnico, porém acolhedor).">
+                          Arquétipo Secundário (Complementar)
+                        </FieldHint>
                       </label>
                       <select
                         value={normalizeArchetypeId(secondaryArchetype)}
@@ -2224,19 +2344,11 @@ function StrategyContent() {
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Link
                 href="/social/editorial"
-                className="px-3.5 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-700 transition inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-2xs transition inline-flex items-center gap-1.5"
               >
                 Abrir Linha Editorial
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
-              <button
-                type="button"
-                onClick={() => setEditorialPlannerModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-2xs transition inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Gerar Pilares e Temas com IA
-              </button>
             </div>
           </section>
         )}
@@ -2676,56 +2788,6 @@ function StrategyContent() {
       )}
 
       {/* Modal Gerador de Linha Editorial a partir da Estratégia */}
-      {editorialPlannerModalOpen && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-zinc-950/45"
-          onClick={() => setEditorialPlannerModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl flex flex-col max-h-[90vh] overflow-hidden border border-zinc-200"
-          >
-            <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between gap-4 bg-zinc-50/50">
-              <div>
-                <h3 className="font-bold text-base text-zinc-950 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600" />
-                  Gerar Linha Editorial a partir da Estratégia
-                </h3>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  A IA vai sugerir Pilares e Temas usando o DNA, Catálogo e Públicos de {activeCompany.name}.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditorialPlannerModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-400 hover:text-zinc-700 transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-6 overflow-y-auto">
-              <EditorialPlanner
-                clientId={activeClientId}
-                companyName={activeCompany.name}
-                lines={editorialLines}
-                onSaved={() => {
-                  setEditorialPlannerModalOpen(false);
-                  void loadStrategyData(activeClientId);
-                  toast.success("Pilares e temas salvos na Linha Editorial.");
-                }}
-                onUse={() => {
-                  setEditorialPlannerModalOpen(false);
-                  router.push("/prompt-creator");
-                }}
-                onManual={() => {
-                  setEditorialPlannerModalOpen(false);
-                  router.push("/social/editorial");
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-                              </div>
+                               </div>
                               );
 }

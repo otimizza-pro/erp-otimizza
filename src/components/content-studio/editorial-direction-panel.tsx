@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { FieldHint } from "@/components/ui/field-hint";
 import {
   Camera,
   Video,
@@ -301,7 +302,9 @@ export function EditorialDirectionPanel({
             <div className="space-y-4">
               <div className="grid gap-4 md:grid-cols-3">
                 <label className="text-xs font-semibold text-zinc-700">
-                  Objetivo do Ciclo
+                  <FieldHint hint="Foco estratégico do mês/trimestre. Orienta a distribuição de pautas no Planejador e no Brainstorm com IA.">
+                    Objetivo do Ciclo
+                  </FieldHint>
                   <select
                     value={draft.cycleObjective}
                     onChange={(e) => setDraft({ ...draft, cycleObjective: e.target.value })}
@@ -315,7 +318,9 @@ export function EditorialDirectionPanel({
                 </label>
 
                 <label className="text-xs font-semibold text-zinc-700">
-                  O que a marca defende (Bandeira)
+                  <FieldHint hint="Bandeira e valores que a marca sustenta. Dá autenticidade e ponto de vista aos roteiros e legendas da IA.">
+                    O que a marca defende (Bandeira)
+                  </FieldHint>
                   <input
                     value={draft.brandDefends}
                     onChange={(e) => setDraft({ ...draft, brandDefends: e.target.value })}
@@ -325,7 +330,9 @@ export function EditorialDirectionPanel({
                 </label>
 
                 <label className="text-xs font-semibold text-zinc-700">
-                  O que a marca critica no mercado
+                  <FieldHint hint="Práticas ruins do mercado que a marca combate. Alimenta ângulos de contraste e posicionamento (ex.: Inimigo Comum).">
+                    O que a marca critica no mercado
+                  </FieldHint>
                   <input
                     value={draft.brandCriticizes}
                     onChange={(e) => setDraft({ ...draft, brandCriticizes: e.target.value })}
@@ -337,7 +344,11 @@ export function EditorialDirectionPanel({
 
               {/* Réguas de Tom de Voz */}
               <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-3">
-                <h4 className="text-xs font-bold text-zinc-800">Réguas de Tom de Voz (1 a 5)</h4>
+                <h4 className="text-xs font-bold text-zinc-800">
+                  <FieldHint hint="Adaptação dos 4 Eixos de Tom de Voz (Nielsen Norman Group): calibra como a marca fala nas redes sociais neste ciclo.">
+                    Réguas de Tom de Voz (1 a 5)
+                  </FieldHint>
+                </h4>
                 <div className="grid gap-4 sm:grid-cols-2">
                   {(
                     [

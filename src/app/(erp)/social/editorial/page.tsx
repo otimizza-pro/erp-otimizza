@@ -20,7 +20,6 @@ import {
   type PillarFunctionRole,
 } from "@/modules/clients/editorial-angles-catalog";
 import { BUSINESS_SECTOR_LABELS, type BusinessSector } from "@/modules/clients/types";
-import { EditorialPlanner } from "@/components/content-studio/editorial-planner";
 import { SocialWorkflowStepper } from "@/components/content-studio/social-workflow-stepper";
 import { EditorialDirectionPanel } from "@/components/content-studio/editorial-direction-panel";
 import { EditorialAnglesCatalogModal } from "@/components/content-studio/editorial-angles-catalog-modal";
@@ -40,7 +39,6 @@ import {
 } from "@/components/content-studio/editorial-types";
 import { toast } from "@/components/ui/toast-provider";
 import {
-  Sparkles,
   Layers,
   Plus,
   RefreshCw,
@@ -94,7 +92,6 @@ function EditorialContent() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [aiPlannerOpen, setAiPlannerOpen] = useState(false);
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
   const [standardModalOpen, setStandardModalOpen] = useState(false);
   const [archiveLegacyPillars, setArchiveLegacyPillars] = useState(true);
@@ -111,6 +108,8 @@ function EditorialContent() {
   const [monthStats, setMonthStats] = useState<MonthStatRow[]>([]);
   const [generalNotes, setGeneralNotes] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
+  const [generatingMacroAI, setGeneratingMacroAI] = useState(false);
+  const [generatingMicroForId, setGeneratingMicroForId] = useState<string | null>(null);
 
   // Modal Pilar
   const [pillarModalOpen, setPillarModalOpen] = useState(false);
@@ -419,15 +418,6 @@ function EditorialContent() {
               <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
               Catálogo ({EDITORIAL_ANGLES_CATALOG.length} Ângulos)
             </button>
-
-            <button
-              type="button"
-              onClick={() => setAiPlannerOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-zinc-600" />
-              Planejar com IA
-            </button>
           </div>
         </div>
       </header>
@@ -455,47 +445,6 @@ function EditorialContent() {
           busy={busy}
           onSave={handleSaveDirection}
         />
-
-        {/* Assistente IA legado preservado */}
-        {aiPlannerOpen && (
-          <div className="p-6 rounded-2xl bg-white border border-emerald-200 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
-              <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-600" />
-                Assistente de Planejamento Editorial com IA
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAiPlannerOpen(false)}
-                className="text-xs text-zinc-400 hover:text-zinc-700"
-              >
-                Fechar
-              </button>
-            </div>
-            <EditorialPlanner
-              clientId={activeClientId}
-              companyName={activeCompany.name}
-              lines={lines.map((l) => ({
-                id: l.id,
-                pillar_name: l.pillar_name,
-                theme: l.theme,
-                objective: l.objective || "",
-                preferred_formats: l.preferred_formats || [],
-                frequency_per_month: l.frequency_per_month || "Média",
-                notes: l.notes || "",
-              }))}
-              onSaved={() => void loadData(activeClientId)}
-              onUse={(idea) => router.push(`/prompt-creator?prompt=${encodeURIComponent(idea)}`)}
-              onManual={() => {
-                if (activePillars.length > 0) {
-                  openAngleModal(activePillars[0].id);
-                } else {
-                  toast.warning("Cadastre ou aplique os pilares antes de adicionar ângulos.");
-                }
-              }}
-            />
-          </div>
-        )}
 
         {/* Bloco 5: Árvore Temática (Assuntos Macro -> Micro Assuntos) */}
         <EditorialTopicsTree
@@ -532,6 +481,65 @@ function EditorialContent() {
           }}
           onDeleteMicro={async (id) => {
             await postConfig({ action: "MICRO_TOPIC_DELETE", id });
+          }}
+          generatingMacroAI={generatingMacroAI}
+          generatingMicroForId={generatingMicroForId}
+          onAddInstitutional={async () => {
+            if (!activeClientId) return;
+            setBusy(true);
+            try {
+              const res = await fetch("/api/content-studio/topics/generate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "INSTITUTIONAL", clientId: activeClientId }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Falha ao adicionar Institucional.");
+              await loadData(activeClientId);
+              notifyOk(data.message || "Território Institucional adicionado.");
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Erro ao adicionar Institucional.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onGenerateMacroAI={async () => {
+            if (!activeClientId) return;
+            setGeneratingMacroAI(true);
+            try {
+              const res = await fetch("/api/content-studio/topics/generate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "MACRO", clientId: activeClientId }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Falha ao gerar Assuntos Macro.");
+              await loadData(activeClientId);
+              notifyOk(data.message || "Assuntos Macro gerados com IA.");
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Erro ao gerar Assuntos Macro.");
+            } finally {
+              setGeneratingMacroAI(false);
+            }
+          }}
+          onGenerateMicroAI={async (macroTopicId) => {
+            if (!activeClientId) return;
+            setGeneratingMicroForId(macroTopicId);
+            try {
+              const res = await fetch("/api/content-studio/topics/generate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "MICRO", clientId: activeClientId, macroTopicId }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Falha ao gerar Micro Assuntos.");
+              await loadData(activeClientId);
+              notifyOk(data.message || "Micro Assuntos gerados com IA.");
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Erro ao gerar Micro Assuntos.");
+            } finally {
+              setGeneratingMicroForId(null);
+            }
           }}
         />
 
@@ -703,7 +711,7 @@ function EditorialContent() {
                                       <div className="flex-1 min-w-0">
                                         <div className="flex items-center justify-between gap-2">
                                           <h3 className="text-xs font-bold text-zinc-900">
-                                            #{angle.number} · {angle.name}
+                                            {angle.name}
                                           </h3>
                                           {existingLine?.is_fixed_series && (
                                             <span className="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">

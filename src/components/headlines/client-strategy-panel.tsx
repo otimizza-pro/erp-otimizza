@@ -37,12 +37,18 @@ import {
 } from "@/modules/clients/communication-profile";
 
 export const ARCHETYPES = [
+  { id: "INOCENTE", name: "O Inocente", desc: "Otimista, simples e transparente; foca em bem-estar, leveza e confiança." },
+  { id: "EXPLORADOR", name: "O Explorador", desc: "Independente, autêntico e curioso; valoriza liberdade e descoberta." },
   { id: "SABIO", name: "O Sábio / Especialista", desc: "Autoridade, precisão técnica, dados, didática e clareza profunda." },
-  { id: "AMIGO", name: "O Amigo / Parceiro", desc: "Proximidade, empatia, diálogo acessível e suporte constante." },
-  { id: "CRIADOR", name: "O Criador / Visionário", desc: "Inovação, originalidade, design arrojado e soluções fora da caixa." },
   { id: "HEROI", name: "O Herói / Conquistador", desc: "Superação de desafios, alta performance, foco em resultados e vitórias." },
+  { id: "FORA_DA_LEI", name: "O Fora da Lei / Rebelde", desc: "Disruptivo e provocador; quebra padrões e questiona o mercado comum." },
   { id: "MAGO", name: "O Mago / Transformador", desc: "Transformação rápida, visão estratégica, saltos de crescimento e impacto." },
-  { id: "GOVERNANTE", name: "O Governante / Líder", desc: "Liderança de mercado, segurança, governança, estabilidade e solidez." },
+  { id: "AMIGO", name: "O Cara Comum / Parceiro", desc: "Proximidade, empatia, diálogo acessível e pertencimento sem elitismo." },
+  { id: "AMANTE", name: "O Amante", desc: "Sensorial, apaixonado e próximo; valoriza estética, vínculo e exclusividade." },
+  { id: "BOBO_DA_CORTE", name: "O Bobo da Corte", desc: "Leve, espontâneo e bem-humorado; usa entretenimento para conectar." },
+  { id: "CUIDADOR", name: "O Cuidador", desc: "Acolhedor, protetor e humano; coloca segurança e cuidado em primeiro lugar." },
+  { id: "CRIADOR", name: "O Criador / Visionário", desc: "Inovação, originalidade, design arrojado e soluções fora da caixa." },
+  { id: "GOVERNANTE", name: "O Governante / Líder", desc: "Liderança de mercado, segurança, governança, estabilidade e alto padrão." },
 ];
 
 export function normalizeArchetypeId(val: string | null | undefined): string {

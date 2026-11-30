@@ -185,7 +185,7 @@ export function EditorialAnglesCatalogModal({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                            #{angle.number} · {DEFAULT_EDITORIAL_PILLARS.find((p) => p.functionRole === angle.pillarRole)?.name}
+                            {DEFAULT_EDITORIAL_PILLARS.find((p) => p.functionRole === angle.pillarRole)?.name}
                           </span>
                           <h3 className="text-sm font-bold text-zinc-900">{angle.name}</h3>
                         </div>

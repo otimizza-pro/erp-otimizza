@@ -197,7 +197,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     }
 
-    if (input.data.field === "archetype" && !["SABIO", "AMIGO", "CRIADOR", "HEROI", "MAGO", "GOVERNANTE"].includes(String(parsed.value))) {
+    if (input.data.field === "archetype" && !["INOCENTE", "EXPLORADOR", "SABIO", "HEROI", "FORA_DA_LEI", "MAGO", "AMIGO", "AMANTE", "BOBO_DA_CORTE", "CUIDADOR", "CRIADOR", "GOVERNANTE"].includes(String(parsed.value))) {
       throw new AiGenerationError("AI_INVALID_STRUCTURE", "A IA não retornou um arquétipo válido.");
     }
 

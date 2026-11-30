@@ -11,6 +11,7 @@ import {
 } from "@/modules/clients/editorial-angles-catalog";
 import {CommunicationProfileSchema} from "@/modules/clients/communication-profile";
 import {
+  ensureDefaultMacroTopicsForClient,
   ensureSystemEditorialPillarsForClient,
   SYSTEM_PILLAR_ROLES,
 } from "@/modules/clients/system-editorial-pillars";
@@ -27,7 +28,10 @@ export async function GET(request:Request){
  const parsed=z.string().uuid().safeParse(new URL(request.url).searchParams.get("clientId"));
  if(!parsed.success)return NextResponse.json({error:"Selecione uma empresa válida."},{status:400});
  try{
-  await ensureSystemEditorialPillarsForClient(parsed.data);
+  await Promise.all([
+    ensureSystemEditorialPillarsForClient(parsed.data),
+    ensureDefaultMacroTopicsForClient(parsed.data),
+  ]);
   const params=[parsed.data];
   const [clientRow,identity,pillars,lines,audiences,macroTopics,microTopics,catalogItems,monthStats]=await Promise.all([
    query("SELECT business_sector FROM clients WHERE id=$1",params),

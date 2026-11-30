@@ -39,6 +39,10 @@ function NewProjectFormContent() {
 
   const [templateId, setTemplateId] = useState<string>(() => searchParams.get("templateId") || "");
   const [priority, setPriority] = useState<ProjectPriority>("MEDIUM");
+  const [dateMode, setDateMode] = useState<"CUSTOM" | "MONTH">("CUSTOM");
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    (searchParams.get("startDate") || new Date().toISOString()).slice(0, 7)
+  );
   const [startDate, setStartDate] = useState<string>(() => searchParams.get("startDate") || new Date().toISOString().substring(0, 10));
   const [dueDate, setDueDate] = useState<string>(() => {
     const d = new Date();
@@ -575,32 +579,106 @@ function NewProjectFormContent() {
           )}
 
           {/* Datas, Prioridade e Estimativas */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Data Inicial *
-              </label>
-              <input
-                type="date"
-                required
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
-              />
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">Período do Projeto</span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setDateMode("CUSTOM")}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
+                    dateMode === "CUSTOM"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Período customizado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateMode("MONTH");
+                    const ym = selectedMonth || startDate.slice(0, 7);
+                    const [yr, mo] = ym.split("-").map(Number);
+                    if (yr && mo) {
+                      const firstDay = `${yr}-${String(mo).padStart(2, "0")}-01`;
+                      const lastDayNum = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+                      const lastDay = `${yr}-${String(mo).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
+                      setSelectedMonth(ym);
+                      setStartDate(firstDay);
+                      setDueDate(lastDay);
+                    }
+                  }}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
+                    dateMode === "MONTH"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Mês específico
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Previsão de Término *
-              </label>
-              <input
-                type="date"
-                required
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
-              />
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+              {dateMode === "MONTH" ? (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mês de Referência *
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      type="month"
+                      required
+                      value={selectedMonth}
+                      onChange={(e) => {
+                        const ym = e.target.value;
+                        setSelectedMonth(ym);
+                        const [yr, mo] = ym.split("-").map(Number);
+                        if (yr && mo) {
+                          const firstDay = `${yr}-${String(mo).padStart(2, "0")}-01`;
+                          const lastDayNum = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+                          const lastDay = `${yr}-${String(mo).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
+                          setStartDate(firstDay);
+                          setDueDate(lastDay);
+                        }
+                      }}
+                      className="flex-1 min-w-[160px] px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
+                    />
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {startDate.split("-").reverse().join("/")} a {dueDate.split("-").reverse().join("/")}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Data Inicial *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Previsão de Término *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
+                    />
+                  </div>
+                </>
+              )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -630,6 +708,7 @@ function NewProjectFormContent() {
                 onChange={(e) => setEstimatedHours(parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
               />
+            </div>
             </div>
           </div>
 

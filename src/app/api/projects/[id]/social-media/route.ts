@@ -12,7 +12,11 @@ import { nextProjectMonth, projectMonthSchema, socialMediaScheduleSchema, buildP
 
 type RouteContext = { params: Promise<{ id: string }> };
 const inputSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("SAVE"), schedule: socialMediaScheduleSchema }),
+  z.object({
+    action: z.literal("SAVE"),
+    schedule: socialMediaScheduleSchema,
+    month: projectMonthSchema.optional(),
+  }),
   z.object({ action: z.literal("PLAN"), month: projectMonthSchema }),
   z.object({
     action: z.literal("UPDATE_POST"),
@@ -189,6 +193,15 @@ export async function POST(request: Request, { params }: RouteContext) {
 
       if (data.action === "SAVE") {
         await saveSocialMediaSchedule(db, id, data.schedule);
+        if (data.month) {
+          await ensureClientEditorialBaselineAndOrganizeMonth(db, {
+            projectId: id,
+            clientId: project.clientId,
+            companyName: project.company,
+            month: data.month,
+            formatCounts: data.schedule.formatCounts ?? null,
+          });
+        }
         return;
       }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef, type TextareaHTMLAttributes } from "react";
 import { nextProjectMonth, type SocialMediaSchedule } from "@/modules/projects/social-media-schedule";
 import { FUNNEL_STAGES, JOURNEY_STAGES } from "@/modules/clients/content-brief";
 import { calculateHamiltonQuotas } from "@/modules/clients/editorial-guardrails";
@@ -41,6 +41,42 @@ import {
 
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const defaultSchedule = { postsPerMonth: 12, weekdays: [1, 3, 5] };
+function AutoTextarea({
+  className = "",
+  value,
+  defaultValue,
+  onInput,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  const resize = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  useEffect(() => {
+    resize();
+  }, [value, defaultValue]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      defaultValue={defaultValue}
+      onInput={(e) => {
+        resize();
+        onInput?.(e);
+      }}
+      className={`resize-none overflow-hidden leading-relaxed ${className}`}
+      {...props}
+    />
+  );
+}
+
 const statusLabels: Record<string, string> = {
   PLANNED: "Planejado", IN_CREATION: "Em criação", APPROVED: "Aprovado",
   SCHEDULED: "Agendado", PUBLISHED: "Publicado",
@@ -646,11 +682,22 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(action === "SAVE" ? { action, schedule } : { action, month: nextMonth }),
+        body: JSON.stringify(
+          action === "SAVE"
+            ? { action, schedule, ...(activeMonth ? { month: activeMonth } : {}) }
+            : { action, month: nextMonth },
+        ),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       if (action === "PLAN") setMonth(nextMonth);
+      if (action === "SAVE") {
+        setFeedback(
+          activeMonth
+            ? "Configuração salva e posts em planejamento reorganizados (posts que já avançaram de status foram preservados)."
+            : "Configuração salva.",
+        );
+      }
       setRevision(value => value + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível salvar o planejamento.");
@@ -1172,8 +1219,7 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
                           <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                             Detalhe Gancho
                           </span>
-                          <input
-                            type="text"
+                          <AutoTextarea
                             disabled={locked || !post.hookType}
                             defaultValue={post.hookLabel || ""}
                             onBlur={e => {
@@ -1264,8 +1310,7 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
                           </label>
                           <label className="block sm:col-span-2">
                             <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Ideia Central / Pauta Inicial</span>
-                            <input
-                              type="text"
+                            <AutoTextarea
                               disabled={locked}
                               placeholder="Descreva a pauta ou gancho inicial já definido..."
                               value={ideaDrafts[post.id] ?? (post.centralIdea || "")}
@@ -1384,8 +1429,7 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
 
                           <label className="block">
                             <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Objetivo da Peça</span>
-                            <input
-                              type="text"
+                            <AutoTextarea
                               disabled={locked}
                               placeholder="Ex.: Educar e gerar autoridade"
                               value={goalDrafts[post.id] ?? (eb.goal || post.themeObjective || "")}

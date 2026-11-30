@@ -114,16 +114,17 @@ export async function listPillarsAndLines(clientId: string): Promise<{
     query(
       `SELECT id, name FROM client_editorial_pillars 
        WHERE client_id = $1 AND archived_at IS NULL 
-       ORDER BY name ASC`,
+       ORDER BY order_index ASC, name ASC`,
       [clientId]
     ),
     query(
-      `SELECT el.id, el.pillar_id, el.pillar_name, el.theme, el.objective, el.preferred_formats
+      `SELECT el.id, COALESCE(el.pillar_id, p.id) AS pillar_id, p.name AS pillar_name, el.theme, el.objective, el.preferred_formats
        FROM client_editorial_lines el
-       LEFT JOIN client_editorial_pillars p ON p.id = el.pillar_id
-       WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
-         AND (p.id IS NULL OR p.archived_at IS NULL)
-       ORDER BY el.pillar_name ASC, el.theme ASC`,
+       JOIN client_editorial_pillars p
+         ON (p.id = el.pillar_id OR (el.pillar_id IS NULL AND lower(trim(p.name)) = lower(trim(el.pillar_name))))
+        AND p.client_id = el.client_id
+       WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL AND p.archived_at IS NULL
+       ORDER BY p.order_index ASC, el.theme ASC`,
       [clientId]
     ),
   ]);
@@ -132,6 +133,27 @@ export async function listPillarsAndLines(clientId: string): Promise<{
     pillars: pillarsRes.rows as { id: string; name: string }[],
     lines: linesRes.rows as { id: string; pillar_id: string | null; pillar_name: string; theme: string; objective: string | null; preferred_formats: string[] }[],
   };
+}
+
+export async function listMacroAndMicroTopics(clientId: string): Promise<{
+  macroTopics: { id: string; name: string; catalog_item_id: string | null }[];
+  microTopics: { id: string; macro_topic_id: string; name: string }[];
+}> {
+  const [macroRes, microRes] = await Promise.all([
+    query<{ id: string; name: string; catalog_item_id: string | null }>(
+      `SELECT id, name, catalog_item_id FROM client_macro_topics
+       WHERE client_id = $1 AND archived_at IS NULL
+       ORDER BY order_index ASC, name ASC`,
+      [clientId],
+    ),
+    query<{ id: string; macro_topic_id: string; name: string }>(
+      `SELECT id, macro_topic_id, name FROM client_micro_topics
+       WHERE client_id = $1 AND archived_at IS NULL
+       ORDER BY name ASC`,
+      [clientId],
+    ),
+  ]);
+  return { macroTopics: macroRes.rows, microTopics: microRes.rows };
 }
 
 export async function listBrainstormIdeas(
@@ -198,6 +220,8 @@ type BrainstormSearchInput = {
   mode: BrainstormMode;
   pillarId?: string;
   editorialLineId?: string;
+  macroTopicId?: string;
+  microTopicId?: string;
   direction?: string;
   format?: string;
   count?: number;
@@ -271,6 +295,8 @@ export async function generateBrainstormIdeas(
 
   const targetPillar = input.pillarId ? pillars.find((p) => p.id === input.pillarId) : null;
   const targetLine = input.editorialLineId ? lines.find((l) => l.id === input.editorialLineId) : null;
+  const targetMacro = input.macroTopicId ? (context.macroTopics || []).find((m) => String(m.id) === input.macroTopicId) : null;
+  const targetMicro = input.microTopicId ? (context.microTopics || []).find((mi) => String(mi.id) === input.microTopicId) : null;
 
   const systemPrompt = `Você é um estrategista de conteúdo sênior e diretor criativo de social media.
 Sua missão é fazer um BRAINSTORM DE CONTEÚDO para a empresa cliente, gerando temas e ideias de pautas para os próximos posts ANTES da criação de headlines.
@@ -347,6 +373,8 @@ DIRETRIZES FUNDAMENTAIS:
     foco_solicitado: {
       pilar_selecionado: targetPillar?.name || "Todos os pilares / distribuir equilibradamente",
       assunto_especifico: targetLine?.theme || "Livre dentro dos pilares",
+      assunto_macro_selecionado: targetMacro ? String(targetMacro.name) : undefined,
+      assunto_micro_selecionado: targetMicro ? String(targetMicro.name) : undefined,
       oferta_ou_produto: input.offerName || "Institucional / Marca",
       angulo_de_abordagem: input.audienceAngle || "Diversificar ângulos",
       recorte_ou_pergunta_do_angulo: input.angleFocus || undefined,
@@ -628,6 +656,8 @@ DIRETRIZES FUNDAMENTAIS:
       pillar_id: matchedPillar?.id,
       theme_name: matchedLine?.theme || "",
       editorial_line_id: matchedLine?.id,
+      macro_topic_id: input.macroTopicId || undefined,
+      micro_topic_id: input.microTopicId || undefined,
       format: input.format || idea.format,
       team: input.team === "A" || input.team === "B" ? input.team : idea.team,
       model_name: idea.model_name,
@@ -641,7 +671,7 @@ DIRETRIZES FUNDAMENTAIS:
 
 export async function searchBrainstormIdeas(input: BrainstormSearchInput) {
   const scopeKey = createHash("sha256").update(JSON.stringify([
-    input.mode, input.pillarId, input.editorialLineId, normalizeBrainstormText(input.direction || ""),
+    input.mode, input.pillarId, input.editorialLineId, input.macroTopicId, input.microTopicId, normalizeBrainstormText(input.direction || ""),
     input.format, input.team, input.offerName, input.audienceAngle, input.angleFocus,
     normalizeBrainstormText(input.customTopic || ""), input.sourceUrl || "",
     normalizeBrainstormText(input.modeContext || ""), input.styleChoice || "",

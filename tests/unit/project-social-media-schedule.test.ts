@@ -65,6 +65,38 @@ describe("Planejamento mensal de social media", () => {
     ]);
   });
 
+  it("monta título padronizado com data, empresa, pilar, macro e micro quando informados", () => {
+    expect(
+      buildProjectPostTitle({
+        postNumber: 1,
+        clientName: "Cristo Rei Marcenaria",
+        scheduledDate: "2026-12-04",
+        pillarName: "Atração",
+        macroTopicName: "Ambientes Residenciais em MDF",
+        microTopicName: "Cozinhas planejadas",
+      }),
+    ).toBe("04/12/2026 - Cristo Rei Marcenaria - Atração - Ambientes Residenciais em MDF - Cozinhas planejadas");
+  });
+
+  it("respeita quantidades configuradas de formatos na distribuição automática", () => {
+    const assignments = buildAutoOrganizedPostAssignments({
+      postIds: ["p1", "p2", "p3", "p4"],
+      editorialLines: [
+        { id: "l1", pillarId: "pil1", pillarName: "Atração", theme: "Mito vs. Verdade", preferredFormats: ["Carrossel", "Reels"] },
+      ],
+      offers: [{ name: "Cozinhas" }],
+      formatCounts: { reels: 2, staticPost: 1, carousel: 1, stories: 0 },
+    });
+
+    const formatCountMap = assignments.reduce<Record<string, number>>((acc, a) => {
+      acc[a.format] = (acc[a.format] || 0) + 1;
+      return acc;
+    }, {});
+    expect(formatCountMap["Reels"]).toBe(2);
+    expect(formatCountMap["Post estático"]).toBe(1);
+    expect(formatCountMap["Carrossel"]).toBe(1);
+  });
+
   it("distribui pilares, ofertas e formatos variados na organização automática", () => {
     const assignments = buildAutoOrganizedPostAssignments({
       postIds: ["p1", "p2", "p3", "p4"],
@@ -76,10 +108,10 @@ describe("Planejamento mensal de social media", () => {
     });
 
     expect(assignments).toEqual([
-      { postId: "p1", editorialLineId: "l1", offerName: "Pilates", format: "Carrossel" },
-      { postId: "p2", editorialLineId: "l2", offerName: "Fisioterapia", format: "Reels" },
-      { postId: "p3", editorialLineId: "l1", offerName: "Institucional / Marca", format: "Carrossel" },
-      { postId: "p4", editorialLineId: "l2", offerName: "Pilates", format: "Stories" },
+      { postId: "p1", editorialLineId: "l1", macroTopicId: null, microTopicId: null, offerName: "Pilates", format: "Carrossel" },
+      { postId: "p2", editorialLineId: "l2", macroTopicId: null, microTopicId: null, offerName: "Fisioterapia", format: "Carrossel" },
+      { postId: "p3", editorialLineId: "l1", macroTopicId: null, microTopicId: null, offerName: "Institucional / Marca", format: "Carrossel" },
+      { postId: "p4", editorialLineId: "l2", macroTopicId: null, microTopicId: null, offerName: "Pilates", format: "Post estático" },
     ]);
   });
 });

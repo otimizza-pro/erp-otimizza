@@ -161,7 +161,7 @@ export function EditorialAnglesCatalogModal({
         <div className="flex-1 overflow-y-auto p-6">
           {pillars.filter((p) => !p.archived_at).length === 0 ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-              Crie ou aplique a <strong>Estrutura Padrão (5 Pilares)</strong> antes de ativar ângulos do catálogo.
+              Crie ou aplique os <strong>5 Pilares Editoriais</strong> antes de ativar ângulos do catálogo.
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">

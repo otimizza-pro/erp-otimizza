@@ -1,5 +1,6 @@
 export const maxDuration=120;
-import {resolveContentBrief,contentBriefPrompt} from "@/modules/clients/content-brief";
+import { resolveContentBrief, contentBriefPrompt } from "@/modules/clients/content-brief";
+import { COMMUNICATION_OPTIONS } from "@/modules/clients/communication-profile";
 import {loadAiClientContext,assertClientContext,clientContextPrompt} from "@/lib/ai/client-context";
 import { generateWithOpenRouter, contentModel, aiFailure, CONTENT_TEMPERATURE, GLOBAL_HUMANIZATION_RULES } from "@/lib/ai/openrouter";
 import {
@@ -99,8 +100,12 @@ export async function POST(request: NextRequest) {
     const storedBrief=storedHeadlineContext?.headline_brief as Record<string,unknown>|undefined;
     let rawEditorialBrief = body.editorialBrief ?? storedHeadlineContext?.editorial_brief;
     if (!rawEditorialBrief && storedBrief) {
-      const allowedSpeakers = clientContext.communicationProfile?.speakerTypes || [];
-      const allowedVoices = clientContext.communicationProfile?.contentVoices || [];
+      const allowedSpeakers = clientContext.communicationProfile?.speakerTypes?.length
+        ? clientContext.communicationProfile.speakerTypes
+        : [...COMMUNICATION_OPTIONS.speakerTypes];
+      const allowedVoices = clientContext.communicationProfile?.contentVoices?.length
+        ? clientContext.communicationProfile.contentVoices
+        : [...COMMUNICATION_OPTIONS.contentVoices];
       const allowedAudiences = [
         ...clientContext.audiences.map((a) => String(a.name)),
         ...(Array.isArray(clientContext.identity.target_audiences) ? clientContext.identity.target_audiences.map(String) : []),

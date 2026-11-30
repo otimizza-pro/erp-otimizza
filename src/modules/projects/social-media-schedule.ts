@@ -1,11 +1,20 @@
 import { z } from "zod";
 
 export const projectMonthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
+export const formatCountsSchema = z.object({
+  reels: z.number().int().min(0).max(31).default(0),
+  staticPost: z.number().int().min(0).max(31).default(0),
+  carousel: z.number().int().min(0).max(31).default(0),
+  stories: z.number().int().min(0).max(31).default(0),
+});
+export type SocialFormatCounts = z.infer<typeof formatCountsSchema>;
+
 export const socialMediaScheduleSchema = z.object({
   postsPerMonth: z.number().int().min(1).max(31),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7)
     .refine(days => new Set(days).size === days.length),
   customDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+  formatCounts: formatCountsSchema.optional(),
 });
 
 export type SocialMediaSchedule = z.infer<typeof socialMediaScheduleSchema>;
@@ -17,15 +26,45 @@ export function nextProjectMonth(month: string) {
 
 const DEFAULT_MAX_TITLE_LENGTH = 255;
 
+function formatPtBrDate(raw?: string | null): string {
+  const clean = (raw || "").trim().slice(0, 10);
+  const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : clean;
+}
+
 export function buildProjectPostTitle(params: {
   postNumber: number | null | undefined;
   clientName: string;
   format?: string | null;
   headline?: string | null;
   centralIdea?: string | null;
+  scheduledDate?: string | null;
+  pillarName?: string | null;
+  macroTopicName?: string | null;
+  microTopicName?: string | null;
 }): string {
-  const num = `#${String(Math.max(1, Number(params.postNumber || 1))).padStart(2, "0")}`;
   const rawClient = (params.clientName || "Cliente").trim().replace(/\s+/g, " ");
+  const dateLabel = formatPtBrDate(params.scheduledDate);
+  const pillar = (params.pillarName || "").trim().replace(/\s+/g, " ");
+  const macro = (params.macroTopicName || "").trim().replace(/\s+/g, " ");
+  const micro = (params.microTopicName || "").trim().replace(/\s+/g, " ");
+
+  // Padrão editorial completo: [data da postagem] - [nome da empresa] - [pilar editorial] - [assunto macro] - [assunto micro]
+  if (dateLabel || pillar || macro || micro) {
+    const parts = [
+      dateLabel || `#${String(Math.max(1, Number(params.postNumber || 1))).padStart(2, "0")}`,
+      rawClient.slice(0, 50),
+      pillar,
+      macro,
+      micro,
+    ].filter(Boolean);
+    const base = parts.join(" - ");
+    return base.length <= DEFAULT_MAX_TITLE_LENGTH
+      ? base
+      : base.slice(0, DEFAULT_MAX_TITLE_LENGTH - 3).trimEnd() + "...";
+  }
+
+  const num = `#${String(Math.max(1, Number(params.postNumber || 1))).padStart(2, "0")}`;
   const client = rawClient.slice(0, 60);
   const rawFmt = (params.format || "").trim();
   const fmt = rawFmt === "Estático" ? "Post estático" : rawFmt;

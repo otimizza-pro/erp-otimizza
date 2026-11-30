@@ -2,7 +2,11 @@ import { isEditorialTemplate, isOnboardingTemplate } from "@/modules/projects/ed
 import { query, withTransaction } from "@/lib/db/pool";
 import { NotificationService } from "@/modules/notifications/service";
 import type { PoolClient } from "pg";
-import { createSocialMediaMonth, saveSocialMediaSchedule } from "./social-media-planning";
+import {
+  createSocialMediaMonth,
+  ensureClientEditorialBaselineAndOrganizeMonth,
+  saveSocialMediaSchedule,
+} from "./social-media-planning";
 import {
   ProjectRecord,
   ProjectStageRecord,
@@ -360,6 +364,13 @@ export async function createProject(
       await createSocialMediaMonth(client, {
         id: projectId, clientId: validated.clientId, company: company.rows[0].name,
       }, validated.startDate.slice(0, 7), validated.socialMediaSchedule);
+      await ensureClientEditorialBaselineAndOrganizeMonth(client, {
+        projectId,
+        clientId: validated.clientId,
+        companyName: company.rows[0].name,
+        month: validated.startDate.slice(0, 7),
+        formatCounts: validated.socialMediaSchedule.formatCounts,
+      });
     }
 
     // 2. Se houver template, clonar etapas e tarefas

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/auth/require-auth";
 import { z } from "zod";
 import * as brainstormService from "@/modules/headlines/brainstorm-service";
-import { listUpcomingSeasonalSources } from "@/modules/headlines/brainstorm-sources";
+import { listDailyNewsAndTrends, listUpcomingSeasonalSources } from "@/modules/headlines/brainstorm-sources";
 import { buildWeeklyReview, getWeeklyReview } from "@/modules/headlines/brainstorm-weekly";
 
 export const maxDuration = 120;
@@ -13,6 +13,8 @@ const searchSchema = z.object({
   mode: z.enum(["PILLARS", "NEWS", "TRENDS", "SEASONAL", "FREE"]).default("PILLARS"),
   pillarId: uuidSchema.optional(),
   editorialLineId: uuidSchema.optional(),
+  macroTopicId: uuidSchema.optional(),
+  microTopicId: uuidSchema.optional(),
   direction: z.string().trim().max(1000).optional(),
   format: z.enum(["Carrossel", "Reels", "Post estático", "Stories"]).optional(),
   count: z.number().int().min(1).max(10).default(5),
@@ -48,23 +50,29 @@ export async function GET(request: NextRequest) {
     const format = searchParams.get("format") || undefined;
     const status = searchParams.get("status") || undefined;
 
-    const [pillarsAndLines, ideas, inboxIdeas, rejectedIdeas, weeklyReview, upcomingSeasonalDates] = await Promise.all([
+    const [pillarsAndLines, macroAndMicro, ideas, inboxIdeas, rejectedIdeas, weeklyReview, upcomingSeasonalDates, newsAndTrends] = await Promise.all([
       brainstormService.listPillarsAndLines(validClientId),
+      brainstormService.listMacroAndMicroTopics(validClientId),
       brainstormService.listBrainstormIdeas(validClientId, { pillarId, format, status }),
       brainstormService.listBrainstormIdeas(validClientId, { status: "INBOX" }),
       brainstormService.listRejectedIdeas(validClientId),
       getWeeklyReview(validClientId),
       listUpcomingSeasonalSources(validClientId).catch(() => []),
+      listDailyNewsAndTrends(validClientId).catch(() => ({ news: [], trends: [] })),
     ]);
 
     return NextResponse.json({
       pillars: pillarsAndLines.pillars,
       lines: pillarsAndLines.lines,
+      macroTopics: macroAndMicro.macroTopics,
+      microTopics: macroAndMicro.microTopics,
       ideas,
       inboxIdeas,
       rejectedIdeas,
       weeklyReview,
       upcomingSeasonalDates,
+      upcomingNews: newsAndTrends.news,
+      upcomingTrends: newsAndTrends.trends,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Erro ao carregar dados do brainstorm.";
@@ -129,6 +137,12 @@ export async function POST(request: NextRequest) {
       const clientId = uuidSchema.parse(body.clientId);
       await buildWeeklyReview(clientId);
       return NextResponse.json({ success: true, weeklyReview: await getWeeklyReview(clientId) });
+    }
+
+    if (action === "REFRESH_NEWS_TRENDS") {
+      const clientId = uuidSchema.parse(body.clientId);
+      const data = await listDailyNewsAndTrends(clientId, true);
+      return NextResponse.json({ success: true, upcomingNews: data.news, upcomingTrends: data.trends });
     }
 
     if (action === "SUGGEST_FOCUS") {

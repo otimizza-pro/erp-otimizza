@@ -8,8 +8,9 @@ export type ContentBrief=z.infer<typeof contentBriefSchema>;
 export function resolveContentBrief(context:AiClientContext,raw:unknown,options?:{piecePain?:string}){
  const input=contentBriefSchema.safeParse(raw);if(!input.success)throw new AiGenerationError("AI_BRIEF_REQUIRED","Complete emissor, público, tema, funil, jornada, objetivo, dor (ou não se aplica), tom e CTA antes de gerar.",422);
  const value=input.data;const theme=context.editorialLines.find(line=>line.id===value.themeId);if(!theme)throw new AiGenerationError("AI_THEME_INVALID","Selecione um tema da linha editorial desta empresa.",422);
- if(!context.communicationProfile?.speakerTypes.includes(value.speaker)||!context.communicationProfile?.contentVoices.includes(value.voice))throw new AiGenerationError("AI_SPEAKER_INVALID","Defina quem comunica e como aparece entre os perfis cadastrados na Identidade & DNA.",422);
- const audienceOptions=[...context.audiences.map(a=>String(a.name)),...(Array.isArray(context.identity.target_audiences)?context.identity.target_audiences:[]),...(context.communicationProfile.audienceTypes||[])];
+ if(context.communicationProfile?.speakerTypes.length&&!context.communicationProfile.speakerTypes.includes(value.speaker))throw new AiGenerationError("AI_SPEAKER_INVALID","Defina quem comunica entre os perfis cadastrados na Identidade & DNA.",422);
+ if(context.communicationProfile?.contentVoices.length&&!context.communicationProfile.contentVoices.includes(value.voice))throw new AiGenerationError("AI_SPEAKER_INVALID","Defina como aparece / porta-voz entre os perfis cadastrados na Identidade & DNA.",422);
+ const audienceOptions=[...context.audiences.map(a=>String(a.name)),...(Array.isArray(context.identity.target_audiences)?context.identity.target_audiences:[]),...(context.communicationProfile?.audienceTypes||[])];
  if(!audienceOptions.includes(value.audience))throw new AiGenerationError("AI_AUDIENCE_INVALID","Escolha um público cadastrado desta empresa.",422);
  const pains=[...(Array.isArray(context.identity.pain_points)?context.identity.pain_points:[]),...context.audiences.flatMap(a=>Array.isArray(a.pain_points)?a.pain_points:[])];
  if(value.pain!=="NOT_APPLICABLE"&&!pains.includes(value.pain)&&value.pain!==options?.piecePain)throw new AiGenerationError("AI_PAIN_INVALID","Escolha uma dor cadastrada ou não se aplica.",422);

@@ -19,8 +19,11 @@ export async function GET(request: Request) {
       `SELECT c.id, c.client_id AS "clientId", COALESCE(NULLIF(cl.trade_name, ''), cl.name) AS "companyName",
               c.title, c.central_idea AS "centralIdea", c.scheduled_date::text AS "scheduledDate",
               c.scheduled_time::text AS "scheduledTime", p.id AS "projectId", p.name AS "projectName",
-              c.format, c.status, c.editorial_line_id AS "editorialLineId", el.pillar_id AS "pillarId",
-              el.pillar_name AS "pillarName", el.theme AS "themeName", el.objective AS "themeObjective",
+              c.format, c.status, c.editorial_line_id AS "editorialLineId",
+              COALESCE(el.pillar_id, p_name.id) AS "pillarId",
+              COALESCE(p_name.name, el.pillar_name) AS "pillarName", el.theme AS "themeName", el.objective AS "themeObjective",
+              c.macro_topic_id AS "macroTopicId", mt.name AS "macroTopicName",
+              c.micro_topic_id AS "microTopicId", mit.name AS "microTopicName",
               c.offer_name AS "offerName", c.target_audience_name AS "targetAudienceName",
               c.tone_of_voice AS "toneOfVoice", c.call_to_action AS "callToAction",
               c.editorial_brief AS "editorialBrief", c.headline_brief AS "headlineBrief",
@@ -38,6 +41,11 @@ export async function GET(request: Request) {
        JOIN projects p ON p.id = c.project_id AND p.client_id = c.client_id
        JOIN clients cl ON cl.id = c.client_id
        LEFT JOIN client_editorial_lines el ON el.id = c.editorial_line_id
+       LEFT JOIN client_editorial_pillars p_name
+         ON (p_name.id = el.pillar_id OR (el.pillar_id IS NULL AND lower(trim(p_name.name)) = lower(trim(el.pillar_name))))
+        AND p_name.client_id = c.client_id
+       LEFT JOIN client_macro_topics mt ON mt.id = c.macro_topic_id
+       LEFT JOIN client_micro_topics mit ON mit.id = c.micro_topic_id
        WHERE c.archived_at IS NULL AND p.archived_at IS NULL AND c.content_type = 'SOCIAL_MEDIA'
          AND ${byId ? "c.id" : "c.client_id"} = $1
        ORDER BY c.project_month DESC, p.name, c.project_post_number`,

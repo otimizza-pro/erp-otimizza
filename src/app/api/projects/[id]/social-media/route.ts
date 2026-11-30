@@ -4,8 +4,8 @@ import { z } from "zod";
 import { requireAdminUser } from "@/lib/auth/require-auth";
 import { query, withTransaction } from "@/lib/db/pool";
 import {
-  buildAutoOrganizedPostAssignments,
   createSocialMediaMonth,
+  ensureClientEditorialBaselineAndOrganizeMonth,
   saveSocialMediaSchedule,
 } from "@/modules/projects/social-media-planning";
 import { nextProjectMonth, projectMonthSchema, socialMediaScheduleSchema, buildProjectPostTitle, type SocialMediaSchedule } from "@/modules/projects/social-media-schedule";
@@ -44,7 +44,7 @@ const inputSchema = z.discriminatedUnion("action", [
     month: projectMonthSchema,
   }),
 ]);
-const scheduleSql = `SELECT posts_per_month AS "postsPerMonth", weekdays
+const scheduleSql = `SELECT posts_per_month AS "postsPerMonth", weekdays, format_counts AS "formatCounts"
   FROM project_social_media_plans WHERE project_id = $1`;
 const monthsSql = `SELECT to_char(month, 'YYYY-MM') AS month
   FROM project_social_media_months WHERE project_id = $1 ORDER BY month DESC`;
@@ -197,8 +197,15 @@ export async function POST(request: Request, { params }: RouteContext) {
           format: string | null;
           selectedHeadline: string | null;
           centralIdea: string | null;
+          scheduledDate: string | null;
+          editorialLineId: string | null;
+          macroTopicId: string | null;
+          microTopicId: string | null;
         }>(
-          `SELECT project_post_number AS "projectPostNumber", format, selected_headline AS "selectedHeadline", central_idea AS "centralIdea"
+          `SELECT project_post_number AS "projectPostNumber", format, selected_headline AS "selectedHeadline",
+                  central_idea AS "centralIdea", scheduled_date::text AS "scheduledDate",
+                  editorial_line_id AS "editorialLineId", macro_topic_id AS "macroTopicId",
+                  micro_topic_id AS "microTopicId"
            FROM content_calendar_items WHERE id = $1 AND project_id = $2 FOR UPDATE`,
           [data.postId, id],
         )).rows[0];
@@ -208,17 +215,37 @@ export async function POST(request: Request, { params }: RouteContext) {
         const paramsList: unknown[] = [data.postId, id];
         const nextFormat = data.format !== undefined ? (data.format || "Post estático") : currentPost.format;
         const nextCentralIdea = data.centralIdea !== undefined ? (data.centralIdea || "") : currentPost.centralIdea;
+        const nextDate = data.scheduledDate !== undefined ? data.scheduledDate : currentPost.scheduledDate;
+        const nextLineId = data.editorialLineId !== undefined ? data.editorialLineId : currentPost.editorialLineId;
+        const nextMacroId = data.macroTopicId !== undefined ? data.macroTopicId : currentPost.macroTopicId;
+        const nextMicroId = data.microTopicId !== undefined ? data.microTopicId : currentPost.microTopicId;
 
         if (data.title !== undefined) {
           paramsList.push(data.title);
           updates.push(`title = $${paramsList.length}`);
-        } else if (data.format !== undefined || data.centralIdea !== undefined) {
+        } else if (
+          data.format !== undefined ||
+          data.centralIdea !== undefined ||
+          data.scheduledDate !== undefined ||
+          data.editorialLineId !== undefined ||
+          data.macroTopicId !== undefined ||
+          data.microTopicId !== undefined
+        ) {
+          const [lineMeta, macroMeta, microMeta] = await Promise.all([
+            nextLineId ? db.query<{ pillar_name: string }>(`SELECT pillar_name FROM client_editorial_lines WHERE id = $1 LIMIT 1`, [nextLineId]) : Promise.resolve({ rows: [] }),
+            nextMacroId ? db.query<{ name: string }>(`SELECT name FROM client_macro_topics WHERE id = $1 LIMIT 1`, [nextMacroId]) : Promise.resolve({ rows: [] }),
+            nextMicroId ? db.query<{ name: string }>(`SELECT name FROM client_micro_topics WHERE id = $1 LIMIT 1`, [nextMicroId]) : Promise.resolve({ rows: [] }),
+          ]);
           const dynamicTitle = buildProjectPostTitle({
             postNumber: currentPost.projectPostNumber,
             clientName: project.company,
             format: nextFormat,
             headline: currentPost.selectedHeadline,
             centralIdea: nextCentralIdea,
+            scheduledDate: nextDate,
+            pillarName: lineMeta.rows[0]?.pillar_name ?? null,
+            macroTopicName: macroMeta.rows[0]?.name ?? null,
+            microTopicName: microMeta.rows[0]?.name ?? null,
           });
           paramsList.push(dynamicTitle);
           updates.push(`title = $${paramsList.length}`);
@@ -300,135 +327,12 @@ export async function POST(request: Request, { params }: RouteContext) {
       }
 
       if (data.action === "AUTO_ORGANIZE") {
-        const monthDate = data.month + "-01";
-        const [postsRes, pillarsRes, linesRes, offersRes, macroRes, microRes, idRes, prevCountsRes] = await Promise.all([
-          db.query<{
-            id: string;
-            projectPostNumber: number | null;
-            selectedHeadline: string | null;
-            centralIdea: string | null;
-            scheduledDate: string | null;
-            status: string | null;
-            editorialLineId: string | null;
-            macroTopicId: string | null;
-          }>(
-            `SELECT id, project_post_number AS "projectPostNumber", selected_headline AS "selectedHeadline",
-                    central_idea AS "centralIdea", scheduled_date::text AS "scheduledDate", status,
-                    editorial_line_id AS "editorialLineId", macro_topic_id AS "macroTopicId"
-             FROM content_calendar_items
-             WHERE project_id = $1 AND project_month = $2 AND archived_at IS NULL
-             ORDER BY project_post_number, scheduled_date`,
-            [id, monthDate],
-          ),
-          db.query<{ id: string; name: string; weightPercent: number }>(
-            `SELECT id, name, weight_percent AS "weightPercent"
-             FROM client_editorial_pillars
-             WHERE client_id = $1 AND archived_at IS NULL
-             ORDER BY order_index, name`,
-            [project.clientId],
-          ),
-          db.query<{
-            id: string;
-            pillarId: string | null;
-            pillarName: string;
-            theme: string;
-            preferredFormats: string[];
-            isFixedSeries: boolean;
-            recurrenceWeekday: number | null;
-          }>(
-            `SELECT el.id, el.pillar_id AS "pillarId", el.pillar_name AS "pillarName", el.theme,
-                    el.preferred_formats AS "preferredFormats",
-                    el.is_fixed_series AS "isFixedSeries", el.recurrence_weekday AS "recurrenceWeekday"
-             FROM client_editorial_lines el
-             LEFT JOIN client_editorial_pillars p ON p.id = el.pillar_id
-             WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
-               AND (p.id IS NULL OR p.archived_at IS NULL)
-             ORDER BY el.pillar_name, el.theme`,
-            [project.clientId],
-          ),
-          db.query<{ id: string; name: string }>(
-            `SELECT id, name FROM client_catalog_items
-             WHERE client_id = $1 AND is_active = true
-             ORDER BY order_index, created_at`,
-            [project.clientId],
-          ),
-          db.query<{ id: string; name: string; weightPercent: number | null; catalogItemId: string | null }>(
-            `SELECT id, name, weight_percent AS "weightPercent", catalog_item_id AS "catalogItemId"
-             FROM client_macro_topics
-             WHERE client_id = $1 AND archived_at IS NULL
-             ORDER BY order_index, name`,
-            [project.clientId],
-          ),
-          db.query<{ id: string; macroTopicId: string; name: string }>(
-            `SELECT id, macro_topic_id AS "macroTopicId", name
-             FROM client_micro_topics
-             WHERE client_id = $1 AND archived_at IS NULL
-             ORDER BY name`,
-            [project.clientId],
-          ),
-          db.query<{ capture_profile: Record<string, unknown> | null }>(
-            `SELECT capture_profile FROM client_identities WHERE client_id = $1 LIMIT 1`,
-            [project.clientId],
-          ),
-          db.query<{ pillarId: string | null; total: number }>(
-            `SELECT el.pillar_id AS "pillarId", count(*)::int AS total
-             FROM content_calendar_items c
-             JOIN client_editorial_lines el ON el.id = c.editorial_line_id
-             WHERE c.project_id = $1 AND c.project_month = ($2::date - INTERVAL '1 month')::date
-               AND c.archived_at IS NULL
-             GROUP BY el.pillar_id`,
-            [id, monthDate],
-          ),
-        ]);
-
-        const prevCounts: Record<string, number> = {};
-        for (const row of prevCountsRes.rows) {
-          if (row.pillarId) prevCounts[row.pillarId] = row.total;
-        }
-
-        const postMap = new Map(postsRes.rows.map((r) => [r.id, r]));
-        const assignments = buildAutoOrganizedPostAssignments({
-          posts: postsRes.rows,
-          pillars: pillarsRes.rows,
-          editorialLines: linesRes.rows,
-          offers: offersRes.rows,
-          macroTopics: macroRes.rows,
-          microTopics: microRes.rows,
-          captureProfile: idRes.rows[0]?.capture_profile || null,
-          previousMonthPillarCounts: prevCounts,
+        await ensureClientEditorialBaselineAndOrganizeMonth(db, {
+          projectId: id,
+          clientId: project.clientId,
+          companyName: project.company,
+          month: data.month,
         });
-        for (const item of assignments) {
-          const meta = postMap.get(item.postId);
-          const dynamicTitle = buildProjectPostTitle({
-            postNumber: meta?.projectPostNumber,
-            clientName: project.company,
-            format: item.format,
-            headline: meta?.selectedHeadline,
-            centralIdea: meta?.centralIdea,
-          });
-          await db.query(
-            `UPDATE content_calendar_items
-             SET editorial_line_id = COALESCE($3, editorial_line_id),
-                 macro_topic_id = COALESCE($4, macro_topic_id),
-                 micro_topic_id = COALESCE($5, micro_topic_id),
-                 offer_name = $6,
-                 format = $7,
-                 title = $8,
-                 post_tag = CASE WHEN NULLIF(btrim(COALESCE(post_tag, '')), '') IS NULL OR post_tag = format THEN $7 ELSE post_tag END,
-                 updated_at = NOW()
-             WHERE id = $1 AND project_id = $2`,
-            [
-              item.postId,
-              id,
-              item.editorialLineId,
-              item.macroTopicId,
-              item.microTopicId,
-              item.offerName,
-              item.format,
-              dynamicTitle,
-            ],
-          );
-        }
         return;
       }
 
@@ -466,6 +370,13 @@ export async function POST(request: Request, { params }: RouteContext) {
         throw new Error("Selecione o primeiro mês a partir do início do projeto ou atualize para planejar o próximo mês.");
       }
       await createSocialMediaMonth(db, project, data.month, schedule);
+      await ensureClientEditorialBaselineAndOrganizeMonth(db, {
+        projectId: id,
+        clientId: project.clientId,
+        companyName: project.company,
+        month: data.month,
+        formatCounts: schedule.formatCounts,
+      });
     });
     return Response.json({ success: true });
   } catch (error) {

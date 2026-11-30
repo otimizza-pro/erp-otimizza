@@ -10,6 +10,7 @@ import { confirmAction } from "@/components/ui/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCompany } from "@/lib/context/company-context";
 import { contentCompanyId, INTERNAL_COMPANY_ID } from "@/modules/clients/internal-company";
+import { COMMUNICATION_OPTIONS } from "@/modules/clients/communication-profile";
 import { briefSchema, blankBrief, fieldGroups, structures, angles, triggers, awareness, formats, missingBrief, sameBrief, type HeadlineBrief } from "@/modules/headlines/schema";
 import { buildCohesiveHeadlineSuggestion } from "@/modules/headlines/cohesive-suggestion";
 import { makeHeadlinePrompt } from "@/modules/headlines/prompt";
@@ -508,19 +509,26 @@ function Workspace({ clientId, companyName, projectPost }: {
 
   const [pillars, setPillars] = useState<Pillar[]>([]);
   const [editorialLines, setEditorialLines] = useState<EditorialLine[]>([]);
+  const [macroTopics, setMacroTopics] = useState<{ id: string; name: string; catalog_item_id: string | null }[]>([]);
+  const [microTopics, setMicroTopics] = useState<{ id: string; macro_topic_id: string; name: string }[]>([]);
   const [savedIdeas, setSavedIdeas] = useState<SavedIdea[]>([]);
   const [rejectedIdeas, setRejectedIdeas] = useState<SavedIdea[]>([]);
   const [showBlacklist, setShowBlacklist] = useState(false);
   const [loadingBrainstorm, setLoadingBrainstorm] = useState(false);
   const [selectedPillarId, setSelectedPillarId] = useState<string>("");
   const [selectedLineId, setSelectedLineId] = useState<string>("");
+  const [selectedMacroId, setSelectedMacroId] = useState<string>("");
+  const [selectedMicroId, setSelectedMicroId] = useState<string>("");
   const [brainstormDirection, setBrainstormDirection] = useState("");
   const [newsTopic, setNewsTopic] = useState("");
   const [newsUrl, setNewsUrl] = useState("");
   const [newsConnection, setNewsConnection] = useState("");
   const [trendTopic, setTrendTopic] = useState("");
   const [trendStyle, setTrendStyle] = useState<string>("AUTO");
-  const [upcomingSeasonalDates, setUpcomingSeasonalDates] = useState<Array<{ key: string; title: string; date: string; url?: string }>>([]);
+  const [upcomingSeasonalDates, setUpcomingSeasonalDates] = useState<Array<{ key: string; title: string; date: string; url?: string; horizon?: "10_DAYS" | "60_DAYS_HOLIDAY" }>>([]);
+  const [upcomingNews, setUpcomingNews] = useState<Array<{ key: string; title: string; date: string; url?: string }>>([]);
+  const [upcomingTrends, setUpcomingTrends] = useState<Array<{ key: string; title: string; date: string; url?: string }>>([]);
+  const [refreshingDiscovery, setRefreshingDiscovery] = useState(false);
   const [seasonalTopic, setSeasonalTopic] = useState("");
   const [seasonalFocus, setSeasonalFocus] = useState<string>("AUTO");
   const [freePrompt, setFreePrompt] = useState("");
@@ -685,10 +693,14 @@ function Workspace({ clientId, companyName, projectPost }: {
       const d = await res.json();
       setPillars(d.pillars || []);
       setEditorialLines(d.lines || []);
+      setMacroTopics(d.macroTopics || []);
+      setMicroTopics(d.microTopics || []);
       setSavedIdeas(d.ideas || []);
       setRejectedIdeas(d.rejectedIdeas || []);
       setWeeklyReview(d.weeklyReview || null);
       setUpcomingSeasonalDates(Array.isArray(d.upcomingSeasonalDates) ? d.upcomingSeasonalDates : []);
+      setUpcomingNews(Array.isArray(d.upcomingNews) ? d.upcomingNews : []);
+      setUpcomingTrends(Array.isArray(d.upcomingTrends) ? d.upcomingTrends : []);
 
       if (catRes.ok) {
         const catData = await catRes.json();
@@ -731,6 +743,48 @@ function Workspace({ clientId, companyName, projectPost }: {
     loadBrainstormData();
   }, [clientId]);
 
+  const syncedProjectPostRef = useRef<string>("");
+  useEffect(() => {
+    if (!projectPost) return;
+    if (syncedProjectPostRef.current === projectPost.id) return;
+    syncedProjectPostRef.current = projectPost.id;
+    if (projectPost.pillarId) setSelectedPillarId(projectPost.pillarId);
+    if (projectPost.editorialLineId) setSelectedLineId(projectPost.editorialLineId);
+    if (projectPost.macroTopicId) setSelectedMacroId(projectPost.macroTopicId);
+    if (projectPost.microTopicId) setSelectedMicroId(projectPost.microTopicId);
+    if (projectPost.format) {
+      const normalized = projectPost.format === "Estático" ? "Post estático" : projectPost.format;
+      if (["Carrossel", "Reels", "Post estático", "Stories"].includes(normalized)) {
+        setBrainstormFormat(normalized);
+      }
+    }
+    if (projectPost.offerName && catalogOffers.length > 0) {
+      const matched = catalogOffers.find(
+        (o) => o.name.trim().toLowerCase() === projectPost.offerName?.trim().toLowerCase(),
+      );
+      if (matched) setSelectedOffer(matched.id);
+    }
+  }, [projectPost, catalogOffers]);
+
+  const refreshNewsAndTrends = async () => {
+    setRefreshingDiscovery(true);
+    try {
+      const res = await fetch("/api/headlines/brainstorm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REFRESH_NEWS_TRENDS", clientId }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Não foi possível atualizar notícias e tendências.");
+      setUpcomingNews(Array.isArray(d.upcomingNews) ? d.upcomingNews : []);
+      setUpcomingTrends(Array.isArray(d.upcomingTrends) ? d.upcomingTrends : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar notícias e tendências.");
+    } finally {
+      setRefreshingDiscovery(false);
+    }
+  };
+
   // Carrega serviços
   useEffect(() => {
     fetch("/api/services")
@@ -757,8 +811,8 @@ function Workspace({ clientId, companyName, projectPost }: {
       cta: old.cta || first(dna.default_ctas),
       forbiddenWords: old.forbiddenWords || (Array.isArray(dna.forbidden_words) ? dna.forbidden_words.join("; ") : ""),
       goal: old.goal || profile?.commercialObjective || "",
-      speaker: old.speaker || (context.communicationProfile?.speakerTypes.length === 1 ? context.communicationProfile.speakerTypes[0] : ""),
-      voice: old.voice || (context.communicationProfile?.contentVoices.length === 1 ? context.communicationProfile.contentVoices[0] : ""),
+      speaker: old.speaker || (context.communicationProfile?.speakerTypes[0] || COMMUNICATION_OPTIONS.speakerTypes[2]),
+      voice: old.voice || (context.communicationProfile?.contentVoices[0] || COMMUNICATION_OPTIONS.contentVoices[0]),
     }));
   }, [data?.workspace.id, context]);
 
@@ -872,21 +926,53 @@ function Workspace({ clientId, companyName, projectPost }: {
     };
   }, [clientId, brief.format, data?.candidates.map((c) => `${c.id}:${c.rating}:${c.reason}`).join("|")]);
 
+  const briefRef = useRef(brief);
+  briefRef.current = brief;
+
+  const VALID_JOURNEY_BY_FUNNEL: Record<string, string[]> = {
+    TOP: ["DISCOVERY", "PROBLEM"],
+    MIDDLE: ["PROBLEM", "CONSIDERATION"],
+    BOTTOM: ["DECISION"],
+    AFTER_SALE: ["RETENTION"],
+  };
+
+  const computeNextBrief = (old: HeadlineBrief, key: keyof HeadlineBrief, value: unknown): HeadlineBrief => {
+    if (key === "audience") {
+      const selected = context?.audiences.find((a) => a.name === value);
+      const first = (v: unknown) => (Array.isArray(v) ? String(v[0] || "") : "");
+      return {
+        ...old,
+        audience: String(value),
+        pain: old.pain || first(selected?.pain_points),
+        desire: old.desire || first(selected?.desires),
+        objection: old.objection || first(selected?.objections),
+      };
+    }
+    if (key === "funnel") {
+      const nextFunnel = String(value);
+      const allowedJourneys = VALID_JOURNEY_BY_FUNNEL[nextFunnel] || ["DISCOVERY"];
+      return {
+        ...old,
+        funnel: nextFunnel as HeadlineBrief["funnel"],
+        journey: allowedJourneys.includes(old.journey)
+          ? old.journey
+          : (allowedJourneys[0] as HeadlineBrief["journey"]),
+      };
+    }
+    return { ...old, [key]: value };
+  };
+
   const update = (key: keyof HeadlineBrief, value: unknown) =>
-    setBrief((old) => {
-      if (key === "audience") {
-        const selected = context?.audiences.find((a) => a.name === value);
-        const first = (v: unknown) => (Array.isArray(v) ? String(v[0] || "") : "");
-        return {
-          ...old,
-          audience: String(value),
-          pain: old.pain || first(selected?.pain_points),
-          desire: old.desire || first(selected?.desires),
-          objection: old.objection || first(selected?.objections),
-        };
-      }
-      return { ...old, [key]: value };
-    });
+    setBrief((old) => computeNextBrief(old, key, value));
+
+  const updateAndSave = (key: keyof HeadlineBrief, value: unknown) => {
+    const nextBrief = computeNextBrief(briefRef.current, key, value);
+    briefRef.current = nextBrief;
+    setBrief(nextBrief);
+    if (data && !sameBrief(nextBrief, data.workspace.brief)) {
+      void save(nextBrief).catch((e) => setError(e instanceof Error ? e.message : "Erro ao salvar briefing."));
+    }
+  };
 
   async function perform(fn: () => Promise<void>) {
     setBusy(true);
@@ -911,10 +997,10 @@ function Workspace({ clientId, companyName, projectPost }: {
     return v;
   }
 
-  async function save() {
+  async function save(overrideBrief?: HeadlineBrief) {
     if (!data) throw new Error("Abra uma peça.");
     const id = data.workspace.id;
-    const payload = brief;
+    const payload = overrideBrief ?? briefRef.current;
     const next = saveQueue.current.catch(() => {}).then(async () => {
       const v = await api<WorkspaceState>("", { action: "SAVE", id, brief: payload, revision: revision.current });
       revision.current = v.workspace.revision;
@@ -930,13 +1016,12 @@ function Workspace({ clientId, companyName, projectPost }: {
 
   const dirty = Boolean(data && !sameBrief(brief, data.workspace.brief));
 
-  useEffect(() => {
-    if (!dirty || !data || busy || generating) return;
-    const timer = setTimeout(() => {
-      void save().catch((e) => setError(e.message));
-    }, 1800);
-    return () => clearTimeout(timer);
-  }, [brief, dirty, data?.workspace.id, busy, generating]);
+  const saveOnBlur = () => {
+    if (!data || busy || generating) return;
+    if (!sameBrief(briefRef.current, data.workspace.brief)) {
+      void save(briefRef.current).catch((e) => setError(e instanceof Error ? e.message : "Erro ao salvar briefing."));
+    }
+  };
 
   async function executePending(state: WorkspaceState, roundId: string) {
     setGenerating(true);
@@ -1067,6 +1152,8 @@ function Workspace({ clientId, companyName, projectPost }: {
           mode: brainstormMode,
           pillarId: selectedPillarId || undefined,
           editorialLineId: selectedLineId || undefined,
+          macroTopicId: selectedMacroId || undefined,
+          microTopicId: selectedMicroId || undefined,
           direction: brainstormMode === "FREE" ? undefined : brainstormDirection.trim() || undefined,
           count: 5,
           team: brainstormTeam,
@@ -1422,7 +1509,7 @@ function Workspace({ clientId, companyName, projectPost }: {
   const select = (key: keyof HeadlineBrief, label: string, options: { value: string; label: string }[]) => (
     <label className="text-xs font-semibold text-zinc-700">
       {label}
-      <select aria-label={label} value={String(brief[key])} onChange={(e) => update(key, e.target.value)} className={control}>
+      <select aria-label={label} value={String(brief[key])} onChange={(e) => updateAndSave(key, e.target.value)} className={control}>
         <option value="">Selecionar</option>
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
@@ -1441,7 +1528,7 @@ function Workspace({ clientId, companyName, projectPost }: {
             key={v}
             type="button"
             aria-pressed={brief[key].includes(v)}
-            onClick={() => update(key, brief[key].includes(v) ? brief[key].filter((x) => x !== v) : [...brief[key], v])}
+            onClick={() => updateAndSave(key, brief[key].includes(v) ? brief[key].filter((x) => x !== v) : [...brief[key], v])}
             className={
               "rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer transition " +
               (brief[key].includes(v) ? "border-emerald-600 bg-emerald-50 text-emerald-900 font-bold shadow-2xs" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50")
@@ -1805,16 +1892,23 @@ function Workspace({ clientId, companyName, projectPost }: {
               </button>
             ))}
           </nav>
-          {/* SEÇÃO 1: VISÃO DE PILARES E ASSUNTOS DO CLIENTE */}
-          <section hidden={brainstormView !== "discover"} className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+          {/* SEÇÃO 1: DIRECIONAMENTO SIMPLIFICADO (PILAR · ÂNGULO · MACRO · MICRO) */}
+          <section hidden={brainstormView !== "discover"} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-bold flex items-center gap-2 text-zinc-950">
-                  <Layers size={20} className="text-emerald-600" />
-                  Pilares Estratégicos & Assuntos da Linha Editorial
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  Selecione um pilar ou assunto para focar o brainstorm de temas para os próximos conteúdos.
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold flex items-center gap-2 text-zinc-950">
+                    <Layers size={18} className="text-emerald-600" />
+                    Direcionamento da Pauta
+                  </h2>
+                  {projectPost && (
+                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      Pré-preenchido do Post do Projeto (editável)
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Escolha ou ajuste Pilar, Ângulo, Assunto Macro e Micro sem poluição visual. Apenas os ângulos marcados na Linha Editorial aparecem aqui.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -1823,18 +1917,17 @@ function Workspace({ clientId, companyName, projectPost }: {
                   className={button + " text-emerald-700 border-emerald-300 hover:bg-emerald-50"}
                 >
                   <Plus size={16} />
-                  + Nova Ideia Manual
+                  Nova Ideia Manual
                 </button>
               </div>
             </div>
 
-            {/* SELEÇÃO DE PILARES */}
             {pillars.length === 0 && !loadingBrainstorm ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 flex items-center justify-between">
                 <div>
                   <p className="font-bold">Nenhum pilar cadastrado para {companyName}.</p>
                   <p className="text-xs text-amber-700 mt-1">
-                    Defina os pilares estratégicos (ex: Educativo, Autoridade, Vendas, Bastidores) na Linha Editorial para guiar a produção de conteúdo.
+                    Defina os 5 Pilares Editoriais e os ângulos ativos na Linha Editorial para guiar o Brainstorm.
                   </p>
                 </div>
                 <Link className={buttonPrimary} href="/social/editorial">
@@ -1842,146 +1935,98 @@ function Workspace({ clientId, companyName, projectPost }: {
                 </Link>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPillarId("");
-                      setSelectedLineId("");
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="text-xs font-semibold text-zinc-700 block">
+                  5 Pilares Editoriais
+                  <select
+                    className={control}
+                    value={selectedPillarId}
+                    onChange={(e) => {
+                      const nextPillar = e.target.value;
+                      setSelectedPillarId(nextPillar);
+                      if (nextPillar && selectedLineId) {
+                        const valid = editorialLines.some((l) => l.id === selectedLineId && l.pillar_id === nextPillar);
+                        if (!valid) setSelectedLineId("");
+                      }
                     }}
-                    className={
-                      "rounded-xl px-3.5 py-1.5 text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1.5 " +
-                      (!selectedPillarId
-                        ? "bg-zinc-900 text-white border-zinc-900 shadow-2xs"
-                        : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100")
-                    }
                   >
-                    <Layers size={13} />
-                    Todos os Pilares ({pillars.length})
-                  </button>
-                  {selectedPillarId && (
-                    <span className="text-xs text-emerald-700 font-semibold">
-                      Filtro ativo: {pillars.find((p) => p.id === selectedPillarId)?.name}
-                      {selectedLineId ? ` → ${editorialLines.find((l) => l.id === selectedLineId)?.theme || ""}` : ""}
-                    </span>
-                  )}
-                </div>
+                    <option value="">Todos os pilares ({pillars.length})</option>
+                    {pillars.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {pillars.map((pillar) => {
-                    const pillarLines = editorialLines.filter((l) => l.pillar_id === pillar.id);
-                    const countPillarIdeas = savedIdeas.filter((i) => i.pillar_id === pillar.id).length;
-                    const isSelected = selectedPillarId === pillar.id;
-                    return (
-                      <div
-                        key={pillar.id}
-                        className={
-                          "rounded-2xl border p-4 transition flex flex-col justify-between gap-3 " +
-                          (isSelected
-                            ? "border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/15 shadow-xs"
-                            : "border-zinc-200 bg-zinc-50/50 hover:border-zinc-300")
-                        }
-                      >
-                        <div className="space-y-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedPillarId(isSelected ? "" : pillar.id);
-                                setSelectedLineId("");
-                              }}
-                              className="text-left group cursor-pointer flex-1"
-                            >
-                              <h3
-                                className={
-                                  "text-xs font-bold leading-snug transition " +
-                                  (isSelected ? "text-emerald-900" : "text-zinc-900 group-hover:text-emerald-700")
-                                }
-                              >
-                                {pillar.name}
-                              </h3>
-                            </button>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <span className="rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
-                                {pillarLines.length} {pillarLines.length === 1 ? "tema" : "temas"}
-                              </span>
-                              {countPillarIdeas > 0 && (
-                                <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  {countPillarIdeas}
-                                </span>
-                              )}
-                            </div>
-                          </div>
+                <label className="text-xs font-semibold text-zinc-700 block">
+                  Ângulo de Abordagem
+                  <select
+                    className={control}
+                    value={selectedLineId}
+                    onChange={(e) => {
+                      const nextLine = e.target.value;
+                      setSelectedLineId(nextLine);
+                      const matched = editorialLines.find((l) => l.id === nextLine);
+                      if (matched?.pillar_id) setSelectedPillarId(matched.pillar_id);
+                    }}
+                  >
+                    <option value="">Qualquer ângulo ativo</option>
+                    {editorialLines
+                      .filter((l) => !selectedPillarId || l.pillar_id === selectedPillarId)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {selectedPillarId ? l.theme : `${l.pillar_name} · ${l.theme}`}
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-                          {pillarLines.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {pillarLines.map((line) => {
-                                const isLineSelected = selectedLineId === line.id;
-                                return (
-                                  <button
-                                    key={line.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedPillarId(pillar.id);
-                                      setSelectedLineId(isLineSelected ? "" : line.id);
-                                    }}
-                                    className={
-                                      "rounded-lg px-2 py-1 text-[11px] font-medium border transition cursor-pointer text-left " +
-                                      (isLineSelected
-                                        ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs font-semibold"
-                                        : "bg-white text-zinc-700 border-zinc-200 hover:border-emerald-300 hover:bg-emerald-50/40")
-                                    }
-                                    title={line.objective || line.theme}
-                                  >
-                                    {line.theme}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-zinc-400 italic">Nenhum tema cadastrado neste pilar.</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <label className="text-xs font-semibold text-zinc-700 block">
+                  Assunto Macro
+                  <select
+                    className={control}
+                    value={selectedMacroId}
+                    onChange={(e) => {
+                      const nextMacro = e.target.value;
+                      setSelectedMacroId(nextMacro);
+                      if (selectedMicroId) {
+                        const valid = microTopics.some((mi) => mi.id === selectedMicroId && mi.macro_topic_id === nextMacro);
+                        if (!valid) setSelectedMicroId("");
+                      }
+                    }}
+                  >
+                    <option value="">Qualquer assunto macro ({macroTopics.length})</option>
+                    {macroTopics.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                {/* ASSUNTOS DO PILAR SELECIONADO */}
-                {selectedPillarId && (
-                  <div className="pt-2 border-t border-zinc-100">
-                    <p className="text-xs font-semibold text-zinc-500 mb-2">Assuntos / Temas cadastrados neste pilar:</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => setSelectedLineId("")}
-                        className={
-                          "rounded-lg px-2.5 py-1 text-xs font-medium border cursor-pointer transition " +
-                          (!selectedLineId ? "bg-emerald-50 text-emerald-900 border-emerald-300 font-bold" : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50")
-                        }
-                      >
-                        Qualquer assunto do pilar
-                      </button>
-                      {editorialLines
-                        .filter((line) => line.pillar_id === selectedPillarId)
-                        .map((line) => {
-                          const isLineSelected = selectedLineId === line.id;
-                          return (
-                            <button
-                              key={line.id}
-                              onClick={() => setSelectedLineId(isLineSelected ? "" : line.id)}
-                              className={
-                                "rounded-lg px-2.5 py-1 text-xs font-medium border cursor-pointer transition " +
-                                (isLineSelected ? "bg-emerald-50 text-emerald-900 border-emerald-300 font-bold" : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50")
-                              }
-                            >
-                              {line.theme}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
+                <label className="text-xs font-semibold text-zinc-700 block">
+                  Assunto Micro
+                  <select
+                    className={control}
+                    value={selectedMicroId}
+                    onChange={(e) => {
+                      const nextMicro = e.target.value;
+                      setSelectedMicroId(nextMicro);
+                      const matched = microTopics.find((mi) => mi.id === nextMicro);
+                      if (matched?.macro_topic_id) setSelectedMacroId(matched.macro_topic_id);
+                    }}
+                  >
+                    <option value="">Qualquer assunto micro</option>
+                    {microTopics
+                      .filter((mi) => !selectedMacroId || mi.macro_topic_id === selectedMacroId)
+                      .map((mi) => (
+                        <option key={mi.id} value={mi.id}>
+                          {mi.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
               </div>
             )}
           </section>
@@ -2145,6 +2190,51 @@ function Workspace({ clientId, companyName, projectPost }: {
 
               {brainstormMode === "NEWS" && (
                 <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-zinc-900">
+                        Notícias recentes detectadas para o nicho (salvas diariamente após 00h00):
+                      </span>
+                      <button
+                        type="button"
+                        disabled={refreshingDiscovery}
+                        onClick={() => void refreshNewsAndTrends()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${refreshingDiscovery ? "animate-spin" : ""}`} />
+                        {refreshingDiscovery ? "Buscando..." : "Buscar notícias"}
+                      </button>
+                    </div>
+                    {upcomingNews.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {upcomingNews.slice(0, 8).map((item) => {
+                          const isSelected = newsTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
+                          const shortDate = item.date.slice(5, 10).split("-").reverse().join("/");
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => {
+                                setNewsTopic(isSelected ? "" : item.title);
+                                setNewsUrl(isSelected ? "" : item.url || "");
+                              }}
+                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium text-left transition cursor-pointer ${
+                                isSelected
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-zinc-200 bg-white text-zinc-700 hover:border-emerald-300 hover:bg-emerald-50"
+                              }`}
+                            >
+                              <span className="font-semibold">{shortDate}</span> · {item.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-zinc-500">
+                        Nenhuma notícia em cache ainda para hoje. Clique em &ldquo;Buscar notícias&rdquo; ou informe abaixo.
+                      </p>
+                    )}
+                  </div>
                   <div>
                     <label className="block text-xs font-bold text-zinc-900">
                       Qual notícia, assunto quente ou polêmica comentar? (Opcional)
@@ -2189,71 +2279,149 @@ function Workspace({ clientId, companyName, projectPost }: {
               )}
 
               {brainstormMode === "TRENDS" && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-zinc-900">
-                      Qual trend, áudio ou tema em alta adaptar? (Opcional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={1500}
-                      className={control}
-                      value={trendTopic}
-                      onChange={(e) => setTrendTopic(e.target.value)}
-                      placeholder="Ex: Trend 'expectativa vs realidade', tema viral no Reels... Ou deixe vazio p/ IA buscar."
-                    />
-                    <p className="text-[11px] text-zinc-500">
-                      Se deixar vazio, a IA cruza o que está em alta com o nicho do cliente.
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-zinc-900">
-                      Estilo / abordagem da trend
-                    </label>
-                    <select
-                      className={control}
-                      value={trendStyle}
-                      onChange={(e) => setTrendStyle(e.target.value)}
-                    >
-                      {TREND_STYLE_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {brainstormMode === "SEASONAL" && (
                 <div className="space-y-3">
-                  {upcomingSeasonalDates.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-bold text-zinc-900">
-                        Próximas datas detectadas (clique para escolher ou digite outra abaixo):
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-zinc-900">
+                        Tendências em alta no Brasil (salvas diariamente após 00h00):
                       </span>
+                      <button
+                        type="button"
+                        disabled={refreshingDiscovery}
+                        onClick={() => void refreshNewsAndTrends()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${refreshingDiscovery ? "animate-spin" : ""}`} />
+                        {refreshingDiscovery ? "Buscando..." : "Buscar tendências"}
+                      </button>
+                    </div>
+                    {upcomingTrends.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
-                        {upcomingSeasonalDates.slice(0, 10).map((item) => {
-                          const isSelected = seasonalTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
-                          const shortDate = item.date.slice(5, 10).split("-").reverse().join("/");
+                        {upcomingTrends.slice(0, 10).map((item) => {
+                          const isSelected = trendTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
                           return (
                             <button
                               key={item.key}
                               type="button"
-                              onClick={() => setSeasonalTopic(isSelected ? "" : item.title)}
+                              onClick={() => setTrendTopic(isSelected ? "" : item.title)}
                               className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                                 isSelected
                                   ? "border-emerald-600 bg-emerald-600 text-white"
                                   : "border-zinc-200 bg-white text-zinc-700 hover:border-emerald-300 hover:bg-emerald-50"
                               }`}
                             >
-                              {shortDate} · {item.title}
+                              {item.title}
                             </button>
                           );
                         })}
                       </div>
+                    ) : (
+                      <p className="text-[11px] text-zinc-500">
+                        Clique em &ldquo;Buscar tendências&rdquo; para carregar os assuntos em alta hoje.
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-zinc-900">
+                        Qual trend, áudio ou tema em alta adaptar? (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={1500}
+                        className={control}
+                        value={trendTopic}
+                        onChange={(e) => setTrendTopic(e.target.value)}
+                        placeholder="Ex: Trend 'expectativa vs realidade', tema viral no Reels... Ou deixe vazio p/ IA buscar."
+                      />
+                      <p className="text-[11px] text-zinc-500">
+                        Se deixar vazio, a IA cruza o que está em alta com o nicho do cliente.
+                      </p>
                     </div>
-                  )}
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-zinc-900">
+                        Estilo / abordagem da trend
+                      </label>
+                      <select
+                        className={control}
+                        value={trendStyle}
+                        onChange={(e) => setTrendStyle(e.target.value)}
+                      >
+                        {TREND_STYLE_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {brainstormMode === "SEASONAL" && (
+                <div className="space-y-3">
+                  {upcomingSeasonalDates.length > 0 && (() => {
+                    const next10 = upcomingSeasonalDates.filter((d) => d.horizon !== "60_DAYS_HOLIDAY");
+                    const holidays60 = upcomingSeasonalDates.filter((d) => d.horizon === "60_DAYS_HOLIDAY");
+                    return (
+                      <div className="space-y-2.5">
+                        {next10.length > 0 && (
+                          <div className="space-y-1">
+                            <span className="block text-xs font-bold text-zinc-900">
+                              Próximos 10 dias (cache diário no banco · renova após 00h00):
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {next10.map((item) => {
+                                const isSelected = seasonalTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
+                                const shortDate = item.date.slice(5, 10).split("-").reverse().join("/");
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => setSeasonalTopic(isSelected ? "" : item.title)}
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                      isSelected
+                                        ? "border-emerald-600 bg-emerald-600 text-white"
+                                        : "border-zinc-200 bg-white text-zinc-700 hover:border-emerald-300 hover:bg-emerald-50"
+                                    }`}
+                                  >
+                                    {shortDate} · {item.title}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        {holidays60.length > 0 && (
+                          <div className="space-y-1">
+                            <span className="block text-xs font-bold text-zinc-900">
+                              Feriados e grandes datas comerciais (próximos 60 dias):
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {holidays60.map((item) => {
+                                const isSelected = seasonalTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
+                                const shortDate = item.date.slice(5, 10).split("-").reverse().join("/");
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => setSeasonalTopic(isSelected ? "" : item.title)}
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                      isSelected
+                                        ? "border-emerald-600 bg-emerald-600 text-white"
+                                        : "border-emerald-200 bg-emerald-50/50 text-emerald-900 hover:border-emerald-400"
+                                    }`}
+                                  >
+                                    {shortDate} · {item.title}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1">
                       <label className="block text-xs font-bold text-zinc-900">
@@ -3198,50 +3366,61 @@ function Workspace({ clientId, companyName, projectPost }: {
                   Preencher campos vazios com o DNA da marca
                 </button>
 
-                <div className="grid gap-4 md:grid-cols-3">
-                  {select(
-                    "audience",
-                    "Público desta peça",
-                    options([...new Set([...(context?.audiences.map((a) => String(a.name)) || []), ...(context?.communicationProfile?.audienceTypes || [])])])
-                  )}
-                  {select(
-                    "themeId",
-                    "Pilar e tema",
-                    context?.editorialLines.map((t) => ({ value: String(t.id), label: String(t.pillar_name) + " · " + String(t.theme) })) || []
-                  )}
-                  {select("speaker", "Quem comunica", options(context?.communicationProfile?.speakerTypes || []))}
-                  {select("voice", "Porta-voz / apresentação", options(context?.communicationProfile?.contentVoices || []))}
-                  {select("awareness", "Nível de consciência", options(awareness))}
-                  {select("funnel", "Funil", [
-                    { value: "TOP", label: "Topo" },
-                    { value: "MIDDLE", label: "Meio" },
-                    { value: "BOTTOM", label: "Fundo" },
-                    { value: "AFTER_SALE", label: "Pós-venda" },
-                  ])}
-                  {select("journey", "Jornada", [
-                    { value: "DISCOVERY", label: "Descoberta" },
-                    { value: "PROBLEM", label: "Reconhece problema" },
-                    { value: "CONSIDERATION", label: "Consideração" },
-                    { value: "DECISION", label: "Decisão" },
-                    { value: "RETENTION", label: "Relacionamento" },
-                  ])}
-                  {select("channel", "Canal", options(["Instagram", "Facebook", "Google", "YouTube", "LinkedIn", "WhatsApp", "Site"]))}
-                  {select("placement", "Posicionamento", options(["Feed", "Stories", "Reels", "Pesquisa", "Página de destino", "Vídeo", "Banner"]))}
-                  {select("format", "Formato", options(formats))}
-                  {select("length", "Tamanho", options(["Curta", "Média", "Contextualizada"]))}
-                  <label className="text-xs font-semibold text-zinc-700">
-                    Limite de caracteres
-                    <input
-                      type="number"
-                      min={10}
-                      max={2000}
-                      className={control}
-                      value={brief.maxCharacters}
-                      onChange={(e) => update("maxCharacters", Number(e.target.value))}
-                    />
-                  </label>
-                  {select("creativity", "Criatividade", options(["Conservadora", "Equilibrada", "Exploratória"]))}
-                  {select("intensity", "Intensidade", options(["Sutil", "Moderada", "Forte"]))}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      Direcionamento Essencial da Peça
+                    </h3>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {select(
+                      "audience",
+                      "1. Público desta peça",
+                      options([...new Set([...(context?.audiences.map((a) => String(a.name)) || []), ...(context?.communicationProfile?.audienceTypes || [])])]),
+                    )}
+                    {select(
+                      "themeId",
+                      "2. 5 Pilares Editoriais & Ângulo",
+                      context?.editorialLines.map((t) => ({ value: String(t.id), label: String(t.pillar_name) + " · " + String(t.theme) })) || [],
+                    )}
+                    {select(
+                      "speaker",
+                      "3. Quem comunica",
+                      options(
+                        context?.communicationProfile?.speakerTypes?.length
+                          ? context.communicationProfile.speakerTypes
+                          : [...COMMUNICATION_OPTIONS.speakerTypes],
+                      ),
+                    )}
+                    {select(
+                      "voice",
+                      "4. Porta-voz / apresentação",
+                      options(
+                        context?.communicationProfile?.contentVoices?.length
+                          ? context.communicationProfile.contentVoices
+                          : [...COMMUNICATION_OPTIONS.contentVoices],
+                      ),
+                    )}
+                    {select("funnel", "5. Funil", [
+                      { value: "TOP", label: "Topo · descoberta" },
+                      { value: "MIDDLE", label: "Meio · consideração" },
+                      { value: "BOTTOM", label: "Fundo · decisão" },
+                      { value: "AFTER_SALE", label: "Pós-venda · relacionamento" },
+                    ])}
+                    {select(
+                      "journey",
+                      "6. Etapa da jornada",
+                      [
+                        { value: "DISCOVERY", label: "Descoberta" },
+                        { value: "PROBLEM", label: "Reconhece problema" },
+                        { value: "CONSIDERATION", label: "Consideração" },
+                        { value: "DECISION", label: "Decisão" },
+                        { value: "RETENTION", label: "Relacionamento" },
+                      ].filter((opt) => (VALID_JOURNEY_BY_FUNNEL[brief.funnel] || ["DISCOVERY", "PROBLEM"]).includes(opt.value)),
+                    )}
+                    {select("format", "7. Formato", options(formats))}
+                    {select("channel", "8. Canal", options(["Instagram", "Facebook", "Google", "YouTube", "LinkedIn", "WhatsApp", "Site"]))}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
@@ -3281,7 +3460,9 @@ function Workspace({ clientId, companyName, projectPost }: {
                   </button>
                 </div>
 
-                {Object.entries(fieldGroups).map(([group, fields]) => (
+                {Object.entries(fieldGroups)
+                  .filter(([group]) => group === "Estratégia")
+                  .map(([group, fields]) => (
                   <details key={group} open={group === "Estratégia"} className="rounded-xl border border-zinc-200 bg-zinc-50/40 p-4">
                     <summary className="font-bold cursor-pointer text-zinc-900 text-sm">{group}</summary>
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -3301,11 +3482,14 @@ function Workspace({ clientId, companyName, projectPost }: {
                                     .split(/\r?\n/)
                                     .map((s) => s.trim())
                                     .filter(Boolean)[0];
-                                  setBrief((prev) => ({
-                                    ...prev,
+                                  const nextBrief = {
+                                    ...briefRef.current,
                                     offer: val,
-                                    pain: firstPain && !prev.pain.trim() ? firstPain : prev.pain,
-                                  }));
+                                    pain: firstPain && !briefRef.current.pain.trim() ? firstPain : briefRef.current.pain,
+                                  };
+                                  briefRef.current = nextBrief;
+                                  setBrief(nextBrief);
+                                  void save(nextBrief).catch(() => {});
                                 }}
                               >
                                 <option value="">Selecione uma oferta...</option>
@@ -3408,7 +3592,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                                   aria-label={label}
                                   className={control}
                                   value={currentVal}
-                                  onChange={(e) => update(key, e.target.value)}
+                                  onChange={(e) => updateAndSave(key, e.target.value)}
                                 >
                                   <option value="">Selecione...</option>
                                   {hasCustomValue && <option value={currentVal}>{currentVal}</option>}
@@ -3433,6 +3617,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                                 className={control}
                                 value={currentVal}
                                 onChange={(e) => update(key, e.target.value)}
+                                onBlur={saveOnBlur}
                               />
                             </label>
                           </div>
@@ -3442,9 +3627,102 @@ function Workspace({ clientId, companyName, projectPost }: {
                   </details>
                 ))}
 
-                {multi("structures", "Estruturas / Frameworks de Copywriting", structures)}
-                {multi("angles", "Ângulos de Abordagem", angles)}
-                {multi("triggers", "Gatilhos Psicológicos", triggers)}
+                <details className="rounded-xl border border-zinc-200 bg-zinc-50/40 p-4">
+                  <summary className="font-bold cursor-pointer text-zinc-900 text-sm">
+                    Configurações técnicas e avançadas de IA (opcional — já vêm configuradas)
+                  </summary>
+                  <div className="mt-4 space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {select("awareness", "Nível de consciência", options(awareness))}
+                      {select("placement", "Posicionamento", options(["Feed", "Stories", "Reels", "Pesquisa", "Página de destino", "Vídeo", "Banner"]))}
+                      {select("length", "Tamanho", options(["Curta", "Média", "Contextualizada"]))}
+                      <label className="text-xs font-semibold text-zinc-700">
+                        Limite de caracteres
+                        <input
+                          type="number"
+                          min={10}
+                          max={2000}
+                          className={control}
+                          value={brief.maxCharacters}
+                          onChange={(e) => update("maxCharacters", Number(e.target.value))}
+                          onBlur={saveOnBlur}
+                        />
+                      </label>
+                      {select("creativity", "Criatividade", options(["Conservadora", "Equilibrada", "Exploratória"]))}
+                      {select("intensity", "Intensidade", options(["Sutil", "Moderada", "Forte"]))}
+                    </div>
+
+                    {Object.entries(fieldGroups)
+                      .filter(([group]) => group !== "Estratégia")
+                      .map(([group, fields]) => (
+                        <details key={group} className="rounded-xl border border-zinc-200 bg-white p-4">
+                          <summary className="font-bold cursor-pointer text-zinc-800 text-xs uppercase tracking-wider">{group}</summary>
+                          <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            {fields.map(([key, label]) => {
+                              const currentVal = String(brief[key] || "");
+                              const listOpts =
+                                key === "tone"
+                                  ? [
+                                      ...(Array.isArray(context?.identity.tone_of_voice) ? context.identity.tone_of_voice.map(String) : []),
+                                      "Consultivo e acolhedor",
+                                      "Direto e técnico",
+                                      "Autoridade didática",
+                                      "Empático e humano",
+                                    ]
+                                  : key === "cta"
+                                    ? [
+                                        ...(Array.isArray(context?.identity.default_ctas) ? context.identity.default_ctas.map(String) : []),
+                                        "Chamar no WhatsApp",
+                                        "Enviar mensagem no Direct",
+                                        "Agendar avaliação",
+                                      ]
+                                    : null;
+                              const uniqOpts = listOpts ? Array.from(new Set(listOpts.filter(Boolean))) : null;
+                              if (uniqOpts && uniqOpts.length > 0) {
+                                const hasCustom = currentVal && !uniqOpts.includes(currentVal);
+                                return (
+                                  <label key={key} className="text-xs font-semibold text-zinc-700 block">
+                                    {label}
+                                    <select
+                                      aria-label={label}
+                                      className={control}
+                                      value={currentVal}
+                                      onChange={(e) => updateAndSave(key, e.target.value)}
+                                    >
+                                      <option value="">Selecione...</option>
+                                      {hasCustom && <option value={currentVal}>{currentVal}</option>}
+                                      {uniqOpts.map((opt) => (
+                                        <option key={opt} value={opt}>
+                                          {opt}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                );
+                              }
+                              return (
+                                <label key={key} className="text-xs font-semibold text-zinc-700 block">
+                                  {label}
+                                  <textarea
+                                    aria-label={label}
+                                    rows={2}
+                                    className={control}
+                                    value={currentVal}
+                                    onChange={(e) => update(key, e.target.value)}
+                                    onBlur={saveOnBlur}
+                                  />
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </details>
+                      ))}
+
+                    {multi("structures", "Estruturas / Frameworks de Copywriting", structures)}
+                    {multi("angles", "Ângulos de Abordagem", angles)}
+                    {multi("triggers", "Gatilhos Psicológicos", triggers)}
+                  </div>
+                </details>
               </section>
 
               {/* PROMPT COMPLETO E DISPARO DE RODADA */}

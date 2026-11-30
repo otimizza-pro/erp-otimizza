@@ -227,6 +227,61 @@ export function SocialMediaScheduleFields({
             </button>
           ))}
         </div>
+        {/* Mix de Formatos do Ciclo (Vídeos, Artes Estáticas, Carrosséis) */}
+        <div className="pt-2 border-t border-zinc-200/70 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-900">
+              Quantidade por formato (opcional)
+            </span>
+            {(() => {
+              const fc = value.formatCounts || { reels: 0, staticPost: 0, carousel: 0, stories: 0 };
+              const sum = (fc.reels || 0) + (fc.staticPost || 0) + (fc.carousel || 0) + (fc.stories || 0);
+              return sum > 0 ? (
+                <span className={`text-[11px] font-semibold ${sum === value.postsPerMonth ? "text-emerald-700" : "text-amber-700"}`}>
+                  Soma: {sum} / {value.postsPerMonth} posts
+                </span>
+              ) : (
+                <span className="text-[11px] text-zinc-400">Deixe 0 para distribuir automaticamente</span>
+              );
+            })()}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(
+              [
+                { key: "reels", label: "Vídeos (Reels)" },
+                { key: "staticPost", label: "Artes estáticas" },
+                { key: "carousel", label: "Carrosséis" },
+                { key: "stories", label: "Stories" },
+              ] as const
+            ).map(({ key, label }) => {
+              const currentCounts = {
+                reels: value.formatCounts?.reels ?? 0,
+                staticPost: value.formatCounts?.staticPost ?? 0,
+                carousel: value.formatCounts?.carousel ?? 0,
+                stories: value.formatCounts?.stories ?? 0,
+              };
+              return (
+                <label key={key} className="block text-[11px] font-medium text-zinc-600">
+                  {label}
+                  <input
+                    type="number"
+                    min={0}
+                    max={31}
+                    value={currentCounts[key]}
+                    onChange={e => {
+                      const nextVal = Math.max(0, Math.min(31, Number(e.target.value) || 0));
+                      onChange({
+                        ...value,
+                        formatCounts: { ...currentCounts, [key]: nextVal },
+                      });
+                    }}
+                    className="mt-1 w-full h-8 px-2 bg-white border border-zinc-200 rounded-lg text-center font-mono text-xs text-zinc-900 focus:outline-none focus:border-zinc-400"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* 2. Dias da semana preferenciais */}
@@ -541,7 +596,9 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
   const nextMonth = latest ? nextProjectMonth(latest) : firstMonth;
   const dirty = !plan?.schedule || schedule.postsPerMonth !== plan.schedule.postsPerMonth ||
     schedule.weekdays.length !== plan.schedule.weekdays.length ||
-    schedule.weekdays.some(day => !plan.schedule?.weekdays.includes(day));
+    schedule.weekdays.some(day => !plan.schedule?.weekdays.includes(day)) ||
+    JSON.stringify(schedule.formatCounts || {}) !== JSON.stringify(plan.schedule.formatCounts || {}) ||
+    JSON.stringify(schedule.customDates || []) !== JSON.stringify(plan.schedule.customDates || []);
 
   async function save(action: "SAVE" | "PLAN") {
     if (action === "SAVE" && !schedule.weekdays.length) {

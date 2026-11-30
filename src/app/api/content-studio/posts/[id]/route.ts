@@ -92,12 +92,21 @@ export async function PUT(
         format?: string | null;
         selected_headline?: string | null;
         central_idea?: string | null;
+        scheduled_date?: string | null;
         client_name?: string | null;
+        pillar_name?: string | null;
+        macro_topic_name?: string | null;
+        micro_topic_name?: string | null;
       }>(
         `SELECT c.status, c.project_id, c.project_post_number, c.format, c.selected_headline, c.central_idea,
-                COALESCE(NULLIF(cl.trade_name, ''), cl.name) AS client_name
+                c.scheduled_date::text AS scheduled_date,
+                COALESCE(NULLIF(cl.trade_name, ''), cl.name) AS client_name,
+                el.pillar_name, mt.name AS macro_topic_name, mit.name AS micro_topic_name
          FROM content_calendar_items c
          LEFT JOIN clients cl ON cl.id = c.client_id
+         LEFT JOIN client_editorial_lines el ON el.id = c.editorial_line_id
+         LEFT JOIN client_macro_topics mt ON mt.id = c.macro_topic_id
+         LEFT JOIN client_micro_topics mit ON mit.id = c.micro_topic_id
          WHERE c.id=$1 AND ($2::uuid IS NULL OR c.client_id=$2) FOR UPDATE OF c`,
         [id, body.clientId || null],
       );
@@ -106,13 +115,17 @@ export async function PUT(
         return null;
       }
       const effectiveTitle = lockedRow?.project_id
-        ? (normalizedFormat !== undefined || body.selectedHeadline !== undefined || body.centralIdea !== undefined
+        ? (normalizedFormat !== undefined || body.selectedHeadline !== undefined || body.centralIdea !== undefined || body.scheduledDate !== undefined
             ? buildProjectPostTitle({
                 postNumber: lockedRow.project_post_number,
                 clientName: lockedRow.client_name || "",
                 format: normalizedFormat ?? lockedRow.format,
                 headline: body.selectedHeadline !== undefined ? body.selectedHeadline : lockedRow.selected_headline,
                 centralIdea: body.centralIdea !== undefined ? body.centralIdea : lockedRow.central_idea,
+                scheduledDate: body.scheduledDate ?? lockedRow.scheduled_date,
+                pillarName: lockedRow.pillar_name,
+                macroTopicName: lockedRow.macro_topic_name,
+                microTopicName: lockedRow.micro_topic_name,
               })
             : null)
         : body.title;

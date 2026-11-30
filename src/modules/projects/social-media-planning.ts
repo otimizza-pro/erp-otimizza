@@ -1,18 +1,28 @@
 import type { PoolClient } from "pg";
-import { projectPostSlots, type SocialMediaSchedule } from "./social-media-schedule";
 import {
+  buildProjectPostTitle,
+  projectPostSlots,
+  type SocialFormatCounts,
+  type SocialMediaSchedule,
+} from "./social-media-schedule";
+import {
+  DEFAULT_EDITORIAL_PILLARS,
   getCompatibleFormatsForClient,
+  getRecommendedStarterAngles,
   type CaptureProfile,
 } from "@/modules/clients/editorial-angles-catalog";
+import type { BusinessSector } from "@/modules/clients/types";
 import { calculateHamiltonQuotas } from "@/modules/clients/editorial-guardrails";
 
 export async function saveSocialMediaSchedule(db: PoolClient, projectId: string, schedule: SocialMediaSchedule) {
   await db.query(
-    `INSERT INTO project_social_media_plans (project_id, posts_per_month, weekdays)
-     VALUES ($1, $2, $3)
+    `INSERT INTO project_social_media_plans (project_id, posts_per_month, weekdays, format_counts)
+     VALUES ($1, $2, $3, $4::jsonb)
      ON CONFLICT (project_id) DO UPDATE
-     SET posts_per_month = EXCLUDED.posts_per_month, weekdays = EXCLUDED.weekdays`,
-    [projectId, schedule.postsPerMonth, schedule.weekdays],
+     SET posts_per_month = EXCLUDED.posts_per_month,
+         weekdays = EXCLUDED.weekdays,
+         format_counts = COALESCE(EXCLUDED.format_counts, project_social_media_plans.format_counts)`,
+    [projectId, schedule.postsPerMonth, schedule.weekdays, schedule.formatCounts ? JSON.stringify(schedule.formatCounts) : null],
   );
 }
 
@@ -76,6 +86,7 @@ export type PostSlotInput = {
   scheduledDate?: string | null;
   status?: string | null;
   centralIdea?: string | null;
+  format?: string | null;
   editorialLineId?: string | null;
   macroTopicId?: string | null;
 };
@@ -89,9 +100,47 @@ export type AutoOrganizeAssignment = {
   format: string;
 };
 
+function buildDesiredFormatQueue(
+  editableCount: number,
+  protectedPosts: PostSlotInput[],
+  formatCounts?: Partial<SocialFormatCounts> | null,
+): string[] {
+  if (!formatCounts || editableCount <= 0) return [];
+  const targets: Record<string, number> = {
+    Reels: Math.max(0, Number(formatCounts.reels || 0)),
+    "Post estático": Math.max(0, Number(formatCounts.staticPost || 0)),
+    Carrossel: Math.max(0, Number(formatCounts.carousel || 0)),
+    Stories: Math.max(0, Number(formatCounts.stories || 0)),
+  };
+  const totalRequested = Object.values(targets).reduce((a, b) => a + b, 0);
+  if (totalRequested <= 0) return [];
+
+  for (const pp of protectedPosts) {
+    const raw = (pp.format || "").trim();
+    const norm = raw === "Estático" ? "Post estático" : raw;
+    if (norm && targets[norm] > 0) targets[norm] -= 1;
+  }
+
+  // Intercalate formats evenly across the month instead of clumping
+  const queue: string[] = [];
+  const order = ["Reels", "Carrossel", "Post estático", "Stories"] as const;
+  while (queue.length < editableCount) {
+    let addedAny = false;
+    for (const fmt of order) {
+      if (targets[fmt] > 0 && queue.length < editableCount) {
+        queue.push(fmt);
+        targets[fmt] -= 1;
+        addedAny = true;
+      }
+    }
+    if (!addedAny) break;
+  }
+  return queue;
+}
+
 /**
  * Distributes editorial pillars (via Hamilton percentage quotas), fixed weekly series,
- * macro/micro topics, offers, and capture-compatible formats across editable PLANNED slots,
+ * macro/micro topics, offers, and requested/capture-compatible formats across editable PLANNED slots,
  * while protecting posts that already have content or left PLANNED status.
  */
 export function buildAutoOrganizedPostAssignments(params: {
@@ -104,6 +153,7 @@ export function buildAutoOrganizedPostAssignments(params: {
   microTopics?: MicroTopicInput[];
   captureProfile?: Partial<CaptureProfile> | null;
   previousMonthPillarCounts?: Record<string, number>;
+  formatCounts?: Partial<SocialFormatCounts> | null;
 }): AutoOrganizeAssignment[] {
   const {
     postIds,
@@ -115,6 +165,7 @@ export function buildAutoOrganizedPostAssignments(params: {
     microTopics = [],
     captureProfile,
     previousMonthPillarCounts = {},
+    formatCounts,
   } = params;
 
   const normalizedPosts: PostSlotInput[] =
@@ -182,6 +233,15 @@ export function buildAutoOrganizedPostAssignments(params: {
   const assignedByPostId = new Map<string, AutoOrganizeAssignment>();
   const usedLineCounts = new Map<string, number>();
   const usedMicroCounts = new Map<string, number>();
+  const desiredFormatQueue = buildDesiredFormatQueue(editablePosts.length, protectedPosts, formatCounts);
+  let formatCursor = 0;
+
+  const takeConfiguredFormat = (fallbackPool: string[], fallbackIdx: number) => {
+    if (formatCursor < desiredFormatQueue.length) {
+      return desiredFormatQueue[formatCursor++];
+    }
+    return fallbackPool[fallbackIdx % fallbackPool.length];
+  };
 
   const pickLineForPillar = (pillarId: string | null, preferFixedWeekday?: number): EditorialOption | null => {
     const candidates = pillarId
@@ -279,7 +339,7 @@ export function buildAutoOrganizedPostAssignments(params: {
     }
 
     const formatPool = getCompatibleFormatsForClient(line?.preferredFormats || [], captureProfile);
-    const format = preAssigned?.format ?? formatPool[idx % formatPool.length];
+    const format = preAssigned?.format ?? takeConfiguredFormat(formatPool, idx);
 
     return {
       postId: post.id,
@@ -290,4 +350,233 @@ export function buildAutoOrganizedPostAssignments(params: {
       format,
     };
   });
+}
+
+/**
+ * Ensures the client has the 5 Editorial Pillars + compatible angles if none exist yet,
+ * and distributes the project month's posts using pillar % quotas, formatCounts, and macro/micro topics.
+ */
+export async function ensureClientEditorialBaselineAndOrganizeMonth(
+  db: PoolClient,
+  params: {
+    projectId: string;
+    clientId: string;
+    companyName: string;
+    month: string;
+    formatCounts?: Partial<SocialFormatCounts> | null;
+  },
+) {
+  const monthDate = params.month + "-01";
+
+  const [existingPillars, identityRow, clientRow] = await Promise.all([
+    db.query<{ id: string }>(
+      `SELECT id FROM client_editorial_pillars WHERE client_id = $1 AND archived_at IS NULL LIMIT 1`,
+      [params.clientId],
+    ),
+    db.query<{ capture_profile: Partial<CaptureProfile> | null }>(
+      `SELECT capture_profile FROM client_identities WHERE client_id = $1 LIMIT 1`,
+      [params.clientId],
+    ),
+    db.query<{ business_sector: BusinessSector | null }>(
+      `SELECT business_sector FROM clients WHERE id = $1 LIMIT 1`,
+      [params.clientId],
+    ),
+  ]);
+
+  const captureProfile = identityRow.rows[0]?.capture_profile || null;
+  const businessSector = clientRow.rows[0]?.business_sector || null;
+
+  if (existingPillars.rows.length === 0) {
+    const pillarMap = new Map<string, { id: string; name: string }>();
+    for (const tpl of DEFAULT_EDITORIAL_PILLARS) {
+      const inserted = await db.query<{ id: string; name: string }>(
+        `INSERT INTO client_editorial_pillars(
+           client_id, name, function_role, funnel_stage, weight_percent, default_cta, description, order_index
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+         RETURNING id, name`,
+        [
+          params.clientId,
+          tpl.name,
+          tpl.functionRole,
+          tpl.funnelStage,
+          tpl.weightPercent,
+          tpl.defaultCta,
+          tpl.description,
+          tpl.orderIndex,
+        ],
+      );
+      pillarMap.set(tpl.functionRole, inserted.rows[0]);
+    }
+    const starterAngles = getRecommendedStarterAngles(captureProfile, businessSector);
+    for (const angle of starterAngles) {
+      const pillar = pillarMap.get(angle.pillarRole);
+      if (!pillar) continue;
+      const formats = getCompatibleFormatsForClient(angle.recommendedFormats, captureProfile);
+      await db.query(
+        `INSERT INTO client_editorial_lines(
+           client_id, pillar_id, pillar_name, theme, objective, preferred_formats, frequency_per_month,
+           notes, catalog_angle_key, journey_stage, is_active
+         ) VALUES($1,$2,$3,$4,$5,$6,'Média',$7,$8,$9,true)`,
+        [
+          params.clientId,
+          pillar.id,
+          pillar.name,
+          angle.name,
+          angle.description,
+          formats,
+          `Gancho exemplo: ${angle.exampleHook}`,
+          angle.key,
+          angle.journeyStage,
+        ],
+      );
+    }
+  }
+
+  const [postsRes, pillarsRes, linesRes, offersRes, macroRes, microRes, prevCountsRes, planRes] = await Promise.all([
+    db.query<{
+      id: string;
+      projectPostNumber: number | null;
+      selectedHeadline: string | null;
+      centralIdea: string | null;
+      scheduledDate: string | null;
+      status: string | null;
+      format: string | null;
+      editorialLineId: string | null;
+      macroTopicId: string | null;
+    }>(
+      `SELECT id, project_post_number AS "projectPostNumber", selected_headline AS "selectedHeadline",
+              central_idea AS "centralIdea", scheduled_date::text AS "scheduledDate", status, format,
+              editorial_line_id AS "editorialLineId", macro_topic_id AS "macroTopicId"
+       FROM content_calendar_items
+       WHERE project_id = $1 AND project_month = $2 AND archived_at IS NULL
+       ORDER BY project_post_number, scheduled_date`,
+      [params.projectId, monthDate],
+    ),
+    db.query<{ id: string; name: string; weightPercent: number }>(
+      `SELECT id, name, weight_percent AS "weightPercent"
+       FROM client_editorial_pillars
+       WHERE client_id = $1 AND archived_at IS NULL
+       ORDER BY order_index, name`,
+      [params.clientId],
+    ),
+    db.query<{
+      id: string;
+      pillarId: string | null;
+      pillarName: string;
+      theme: string;
+      preferredFormats: string[];
+      isFixedSeries: boolean;
+      recurrenceWeekday: number | null;
+    }>(
+      `SELECT el.id, COALESCE(el.pillar_id, p.id) AS "pillarId", p.name AS "pillarName", el.theme,
+              el.preferred_formats AS "preferredFormats",
+              el.is_fixed_series AS "isFixedSeries", el.recurrence_weekday AS "recurrenceWeekday"
+       FROM client_editorial_lines el
+       JOIN client_editorial_pillars p
+         ON (p.id = el.pillar_id OR (el.pillar_id IS NULL AND lower(trim(p.name)) = lower(trim(el.pillar_name))))
+        AND p.client_id = el.client_id
+       WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
+         AND p.archived_at IS NULL
+       ORDER BY p.order_index, el.theme`,
+      [params.clientId],
+    ),
+    db.query<{ id: string; name: string }>(
+      `SELECT id, name FROM client_catalog_items
+       WHERE client_id = $1 AND is_active = true
+       ORDER BY order_index, created_at`,
+      [params.clientId],
+    ),
+    db.query<{ id: string; name: string; weightPercent: number | null; catalogItemId: string | null }>(
+      `SELECT id, name, weight_percent AS "weightPercent", catalog_item_id AS "catalogItemId"
+       FROM client_macro_topics
+       WHERE client_id = $1 AND archived_at IS NULL
+       ORDER BY order_index, name`,
+      [params.clientId],
+    ),
+    db.query<{ id: string; macroTopicId: string; name: string }>(
+      `SELECT id, macro_topic_id AS "macroTopicId", name
+       FROM client_micro_topics
+       WHERE client_id = $1 AND archived_at IS NULL
+       ORDER BY name`,
+      [params.clientId],
+    ),
+    db.query<{ pillarId: string | null; total: number }>(
+      `SELECT el.pillar_id AS "pillarId", count(*)::int AS total
+       FROM content_calendar_items c
+       JOIN client_editorial_lines el ON el.id = c.editorial_line_id
+       WHERE c.project_id = $1 AND c.project_month = ($2::date - INTERVAL '1 month')::date
+         AND c.archived_at IS NULL
+       GROUP BY el.pillar_id`,
+      [params.projectId, monthDate],
+    ),
+    db.query<{ format_counts: Partial<SocialFormatCounts> | null }>(
+      `SELECT format_counts FROM project_social_media_plans WHERE project_id = $1 LIMIT 1`,
+      [params.projectId],
+    ),
+  ]);
+
+  const prevCounts: Record<string, number> = {};
+  for (const row of prevCountsRes.rows) {
+    if (row.pillarId) prevCounts[row.pillarId] = row.total;
+  }
+
+  const effectiveFormatCounts = params.formatCounts ?? planRes.rows[0]?.format_counts ?? null;
+  const assignments = buildAutoOrganizedPostAssignments({
+    posts: postsRes.rows,
+    pillars: pillarsRes.rows,
+    editorialLines: linesRes.rows,
+    offers: offersRes.rows,
+    macroTopics: macroRes.rows,
+    microTopics: microRes.rows,
+    captureProfile,
+    previousMonthPillarCounts: prevCounts,
+    formatCounts: effectiveFormatCounts,
+  });
+
+  const postMap = new Map(postsRes.rows.map((r) => [r.id, r]));
+  const lineMap = new Map(linesRes.rows.map((l) => [l.id, l]));
+  const macroMap = new Map(macroRes.rows.map((m) => [m.id, m]));
+  const microMap = new Map(microRes.rows.map((mi) => [mi.id, mi]));
+
+  for (const item of assignments) {
+    const meta = postMap.get(item.postId);
+    const line = item.editorialLineId ? lineMap.get(item.editorialLineId) : undefined;
+    const macro = item.macroTopicId ? macroMap.get(item.macroTopicId) : undefined;
+    const micro = item.microTopicId ? microMap.get(item.microTopicId) : undefined;
+
+    const dynamicTitle = buildProjectPostTitle({
+      postNumber: meta?.projectPostNumber,
+      clientName: params.companyName,
+      format: item.format,
+      headline: meta?.selectedHeadline,
+      centralIdea: meta?.centralIdea,
+      scheduledDate: meta?.scheduledDate,
+      pillarName: line?.pillarName ?? null,
+      macroTopicName: macro?.name ?? null,
+      microTopicName: micro?.name ?? null,
+    });
+
+    await db.query(
+      `UPDATE content_calendar_items
+       SET editorial_line_id = COALESCE($3, editorial_line_id),
+           macro_topic_id = COALESCE($4, macro_topic_id),
+           micro_topic_id = COALESCE($5, micro_topic_id),
+           offer_name = $6,
+           format = $7,
+           title = $8,
+           post_tag = CASE WHEN NULLIF(btrim(COALESCE(post_tag, '')), '') IS NULL OR post_tag = format THEN $7 ELSE post_tag END,
+           updated_at = NOW()
+       WHERE id = $1 AND project_id = $2`,
+      [
+        item.postId,
+        params.projectId,
+        item.editorialLineId,
+        item.macroTopicId,
+        item.microTopicId,
+        item.offerName,
+        item.format,
+        dynamicTitle,
+      ],
+    );
+  }
 }

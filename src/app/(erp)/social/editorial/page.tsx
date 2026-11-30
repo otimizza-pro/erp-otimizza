@@ -212,7 +212,7 @@ function EditorialContent() {
     });
     if (ok) {
       setStandardModalOpen(false);
-      notifyOk("Estrutura padrão de 5 Pilares e ângulos iniciais aplicada.");
+      notifyOk("Estrutura dos 5 Pilares Editoriais e ângulos iniciais aplicada.");
     }
   };
 
@@ -405,7 +405,7 @@ function EditorialContent() {
                 )}
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
-                Cockpit estratégico: Direção, Captação, Pilares (%), {EDITORIAL_ANGLES_CATALOG.length} Ângulos e Árvore de Assuntos.
+                Cockpit estratégico: Direção, Captação, 5 Pilares Editoriais (%), {EDITORIAL_ANGLES_CATALOG.length} Ângulos e Árvore de Assuntos.
               </p>
             </div>
           </div>
@@ -417,7 +417,7 @@ function EditorialContent() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition cursor-pointer"
             >
               <Wand2 className="w-3.5 h-3.5" />
-              Aplicar 5 Pilares Padrão
+              Aplicar 5 Pilares Editoriais
             </button>
 
             <button
@@ -594,7 +594,7 @@ function EditorialContent() {
                       Nenhum pilar editorial configurado para {activeCompany.name}.
                     </p>
                     <p className="text-xs text-zinc-500">
-                      Aplique os 5 Pilares Padrão (Atração, Educação/Autoridade, Conexão, Prova Social, Conversão) em 1 clique para começar.
+                      Aplique os 5 Pilares Editoriais (Atração, Educação/Autoridade, Conexão, Prova Social, Conversão) em 1 clique para começar.
                     </p>
                     <button
                       type="button"
@@ -602,7 +602,7 @@ function EditorialContent() {
                       className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
                       <Wand2 className="h-3.5 w-3.5" />
-                      Aplicar 5 Pilares Padrão
+                      Aplicar 5 Pilares Editoriais
                     </button>
                   </div>
                 ) : (
@@ -957,15 +957,15 @@ function EditorialContent() {
         onToggleAngle={handleToggleCatalogAngle}
       />
 
-      {/* Modal: Aplicar Estrutura Padrão (5 Pilares) + Migração Segura */}
+      {/* Modal: Aplicar 5 Pilares Editoriais + Migração Segura */}
       {standardModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 space-y-4 shadow-xl">
             <h3 className="text-base font-bold text-zinc-950">
-              Aplicar Estrutura Padrão (5 Pilares · 30/30/20/10/10)
+              Aplicar 5 Pilares Editoriais (30/30/20/10/10)
             </h3>
             <p className="text-xs text-zinc-600 leading-relaxed">
-              Cria ou atualiza os 5 Pilares de Função (*Atração 30%, Educação e Autoridade 30%, Conexão e Marca 20%, Prova Social 10%, Conversão 10%*) com CTAs sugeridos.
+              Cria ou atualiza os 5 Pilares Editoriais (*Atração 30%, Educação e Autoridade 30%, Conexão e Marca 20%, Prova Social 10%, Conversão 10%*) com CTAs sugeridos.
             </p>
 
             {legacyNonStandardCount > 0 && (

@@ -20,6 +20,10 @@ export type PlannedProjectPost = {
   pillarName?: string | null;
   themeName?: string | null;
   themeObjective?: string | null;
+  macroTopicId?: string | null;
+  macroTopicName?: string | null;
+  microTopicId?: string | null;
+  microTopicName?: string | null;
   offerName?: string | null;
   targetAudienceName?: string | null;
   toneOfVoice?: string | null;

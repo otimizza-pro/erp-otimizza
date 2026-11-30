@@ -1,6 +1,6 @@
 export interface SeasonalDate {date:string;name:string;category:"commercial"|"holiday"|"cultural";}
 /** Editorial references, not a declaration of state or municipal public holidays. */
-export function seasonalDates(year:number):SeasonalDate[]{
+ export function seasonalDates(year:number):SeasonalDate[]{
  const result:SeasonalDate[]=[];
  const add=(month:number,day:number,name:string,category:SeasonalDate["category"])=>result.push({date:`${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`,name,category});
  const fixed:[number,number,string,SeasonalDate["category"]][]=[
@@ -29,4 +29,26 @@ export function seasonalDates(year:number):SeasonalDate[]{
  relative(easter,0,"Páscoa","commercial");relative(easter,-47,"Carnaval (verificar calendário local)","cultural");relative(easter,-2,"Sexta-feira da Paixão (verificar calendário local)","cultural");relative(easter,60,"Corpus Christi (verificar calendário local)","cultural");
  return result.sort((a,b)=>a.date.localeCompare(b.date));
 }
+const MAJOR_COMMERCIAL_NAMES = new Set([
+ "Dia do Consumidor",
+ "Dia das Mães",
+ "Dia dos Namorados",
+ "São João / Festas juninas",
+ "Dia dos Pais",
+ "Dia do Cliente",
+ "Dia das Crianças",
+ "Black Friday",
+ "Cyber Monday",
+ "Véspera de Natal",
+ "Réveillon",
+ "Páscoa",
+ "Carnaval (verificar calendário local)",
+ "Sexta-feira da Paixão (verificar calendário local)",
+ "Corpus Christi (verificar calendário local)",
+]);
+
+export function isMajorHolidayOrCommercial(event: SeasonalDate): boolean {
+ return event.category === "holiday" || MAJOR_COMMERCIAL_NAMES.has(event.name);
+}
+
 export const seasonalMonthNotes:Record<number,string>={1:"Verão • férias • Janeiro Branco",2:"Verão • volta às aulas",3:"Verão / outono • mês do consumidor • Março Lilás",4:"Outono • Páscoa conforme o ano",5:"Outono • Dia das Mães • Maio Amarelo",6:"Outono / inverno • festas juninas • Dia dos Namorados",7:"Inverno • férias escolares • Julho Amarelo",8:"Inverno • Dia dos Pais • Agosto Dourado",9:"Inverno / primavera • Semana do Cliente • Setembro Amarelo",10:"Primavera • Dia das Crianças • Outubro Rosa",11:"Primavera • Black Friday • Novembro Azul",12:"Primavera / verão • Natal • Réveillon • Dezembro Vermelho"};

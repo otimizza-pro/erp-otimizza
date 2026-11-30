@@ -569,21 +569,10 @@ function StrategyContent() {
   const markDirty = (fieldName?: string) => {
     setDirty(true);
     if (fieldName) dirtyFieldsRef.current.add(fieldName);
-
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-    }
-    autoSaveTimerRef.current = setTimeout(() => {
-      void persistChanges(false);
-    }, 1200);
   };
 
   const handleBlur = () => {
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-    if (dirty) {
+    if (dirty || dirtyFieldsRef.current.size > 0) {
       void persistChanges(false);
     }
   };

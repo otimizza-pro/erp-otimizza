@@ -2,7 +2,7 @@
 name: erp-editorial-strategy
 description: >-
   Método oficial do ERP para estruturar ou revisar a Linha Editorial completa de um cliente
-  (Direção, Captação, 5 Pilares, Ângulos Psicológicos do Catálogo e Árvore Temática Macro -> Micro).
+  (Direção, Captação, 5 Pilares Editoriais, Ângulos Psicológicos do Catálogo e Árvore Temática Macro -> Micro).
   Acione sempre que criar, expandir ou auditar a linha editorial, árvore de assuntos ou estratégia de conteúdo de um cliente.
 ---
 
@@ -22,8 +22,8 @@ Antes de propor qualquer texto, pilar ou tema:
   - Se `videoSources` incluir `SEM_VIDEO` ou não houver porta-voz gravando, priorizar formatos `Carrossel` e `Post estático` (ou B-roll mudo sem apresentador), nunca roteiros dependentes de pessoa falando para a câmera.
   - Se `archiveLevel === "BAIXO"`, habilitar/prever apoio de aprimoramento visual ou `allowAiImages: true` quando autorizado pelo gestor.
 
-## 3. Estrutura dos 5 Pilares e Ângulos do Catálogo (NÃO misturar com tema do cliente)
-Utilizar os 5 Pilares Padrão (`30% / 30% / 20% / 10% / 10%`). Dentro de `client_editorial_lines`, **nunca escrever temas específicos do negócio no campo `theme`**. O campo `theme` deve ser exatamente o `angle.name` puro do `EDITORIAL_ANGLES_CATALOG`, com `catalog_angle_key = angle.key`, `objective = angle.description`, `journey_stage = angle.journeyStage` e formatos filtrados por `getCompatibleFormatsForClient(angle.recommendedFormats, captureProfile)`:
+## 3. Estrutura dos 5 Pilares Editoriais e Ângulos do Catálogo (NÃO misturar com tema do cliente)
+Utilizar os **5 Pilares Editoriais** (`30% / 30% / 20% / 10% / 10%`). Dentro de `client_editorial_lines`, **nunca escrever temas específicos do negócio no campo `theme`**. O campo `theme` deve ser exatamente o `angle.name` puro do `EDITORIAL_ANGLES_CATALOG`, com `catalog_angle_key = angle.key`, `objective = angle.description`, `journey_stage = angle.journeyStage` e formatos filtrados por `getCompatibleFormatsForClient(angle.recommendedFormats, captureProfile)`:
 1. **Atração (`ATRACAO` · `TOP` · 30%):** ex. `Mito vs. Verdade`, `O Erro Silencioso`, `Expectativa vs. Realidade`, `Sinais de Alerta (Red Flags)`, `O Custo de Não Agir`, `Jeito Comum × Jeito Estratégico` (`at_*`).
 2. **Educação e Autoridade (`AUTORIDADE` · `MIDDLE` · 30%):** ex. `Passo a Passo / Tutorial`, `Checklist / Guia de Bolso`, `Comparativo de Opções (A vs. B)`, `Critérios para Escolher Bem`, `Anatomia de uma Entrega` (`au_*`).
 3. **Conexão e Marca (`CONEXAO` · `MIDDLE` · 20%):** ex. `Bastidor Real / Diário de Rotina`, `Manifesto / Princípios da Marca` (`co_*`).

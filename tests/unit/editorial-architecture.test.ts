@@ -26,12 +26,12 @@ describe("editorial-angles-catalog", () => {
     expect(total).toBe(100);
   });
 
-  it("has 48 unique angles with valid journey mappings", () => {
-    expect(EDITORIAL_ANGLES_CATALOG).toHaveLength(48);
+  it("has 61 unique angles with valid journey mappings", () => {
+    expect(EDITORIAL_ANGLES_CATALOG).toHaveLength(61);
     const keys = new Set(EDITORIAL_ANGLES_CATALOG.map((a) => a.key));
     const numbers = new Set(EDITORIAL_ANGLES_CATALOG.map((a) => a.number));
-    expect(keys.size).toBe(48);
-    expect(numbers.size).toBe(48);
+    expect(keys.size).toBe(61);
+    expect(numbers.size).toBe(61);
 
     for (const angle of EDITORIAL_ANGLES_CATALOG) {
       expect(journeyToAwarenessLabel(angle.journeyStage)).not.toBe("Pedir recomendação");

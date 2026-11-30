@@ -511,7 +511,8 @@ function StrategyContent() {
         }
 
         if (!res.ok) {
-          throw new Error("Falha ao salvar estratégia.");
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || errData.message || "Falha ao salvar estratégia.");
         }
 
         const data = await res.json();
@@ -530,8 +531,9 @@ function StrategyContent() {
         setTimeout(() => setFeedback(null), 4000);
       } catch (err) {
         console.error("Erro ao salvar:", err);
-        setFeedback("Erro ao salvar dados de estratégia.");
-        toast.error("Erro ao salvar dados de estratégia.");
+        const msg = err instanceof Error ? err.message : "Erro ao salvar dados de estratégia.";
+        setFeedback(msg);
+        toast.error(msg);
       } finally {
         setSaving(false);
       }

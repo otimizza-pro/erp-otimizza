@@ -92,7 +92,7 @@ export function EditorialAnglesCatalogModal({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-emerald-600" />
               <h2 className="text-base font-bold text-zinc-950">
-                Catálogo Global de Ângulos de Abordagem (48 opções)
+                Catálogo Global de Ângulos de Abordagem ({EDITORIAL_ANGLES_CATALOG.length} opções)
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-zinc-500">
@@ -118,7 +118,7 @@ export function EditorialAnglesCatalogModal({
                 roleFilter === "ALL" ? "bg-zinc-900 text-white" : "bg-white border border-zinc-200 text-zinc-600"
               }`}
             >
-              Todos (48)
+              Todos ({EDITORIAL_ANGLES_CATALOG.length})
             </button>
             {DEFAULT_EDITORIAL_PILLARS.map((p) => (
               <button

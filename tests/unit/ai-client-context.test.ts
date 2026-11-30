@@ -29,7 +29,7 @@ describe("Contexto da empresa nas chamadas de IA", () => {
   });
   it("todas as consultas usam somente o ID da empresa solicitada", async () => {
     await loadAiClientContext(clientId);
-    expect(query).toHaveBeenCalledTimes(6);
+    expect(query).toHaveBeenCalledTimes(9);
     for (const [, values] of query.mock.calls) expect(values).toEqual([clientId]);
     const other = await loadAiClientContext("22222222-2222-4222-8222-222222222222");
     expect(other.company.name).toBe("Distribuidora");

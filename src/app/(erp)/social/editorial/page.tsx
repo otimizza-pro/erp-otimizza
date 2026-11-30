@@ -405,7 +405,7 @@ function EditorialContent() {
                 )}
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
-                Cockpit estratégico: Direção, Captação, Pilares (%), 48 Ângulos e Árvore de Assuntos.
+                Cockpit estratégico: Direção, Captação, Pilares (%), {EDITORIAL_ANGLES_CATALOG.length} Ângulos e Árvore de Assuntos.
               </p>
             </div>
           </div>
@@ -426,7 +426,7 @@ function EditorialContent() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
-              Catálogo (48 Ângulos)
+              Catálogo ({EDITORIAL_ANGLES_CATALOG.length} Ângulos)
             </button>
 
             <button

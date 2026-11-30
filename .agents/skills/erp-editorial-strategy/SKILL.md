@@ -13,7 +13,7 @@ Esta skill padroniza a construção de Linhas Editoriais de alta conversão no E
 ## 1. Fontes Obrigatórias do Sistema
 Antes de propor qualquer texto, pilar ou tema:
 1. **DNA & Catálogo do Cliente:** ler `client_identities`, `client_audiences` e `client_catalog_items` (`src/lib/ai/client-context.ts`).
-2. **Catálogo de Pilares & 48 Ângulos Psicológicos:** consultar `DEFAULT_EDITORIAL_PILLARS` e `EDITORIAL_ANGLES_CATALOG` em `src/modules/clients/editorial-angles-catalog.ts`.
+2. **Catálogo de Pilares & 61 Ângulos Psicológicos:** consultar `DEFAULT_EDITORIAL_PILLARS` e `EDITORIAL_ANGLES_CATALOG` em `src/modules/clients/editorial-angles-catalog.ts`.
 3. **Mecanismos de Atenção (Captura & Sustentação):** consultar `COMMUNICATION_ATTENTION_MECHANISMS` e `VISUAL_ATTENTION_MECHANISMS` em `src/modules/headlines/attention-mechanisms.ts`.
 
 ## 2. Regras Inegociáveis de Veracidade e Captação

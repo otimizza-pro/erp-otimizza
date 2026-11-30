@@ -187,7 +187,22 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await request.json();
-    const profile = CommunicationProfileSchema.safeParse(body.communicationProfile);
+    const rawProfile =
+      body.communicationProfile && typeof body.communicationProfile === "object"
+        ? {
+            speakerTypes: Array.isArray(body.communicationProfile.speakerTypes)
+              ? body.communicationProfile.speakerTypes.filter((v: unknown) => typeof v === "string" && v.trim().length >= 2)
+              : [],
+            audienceTypes: Array.isArray(body.communicationProfile.audienceTypes)
+              ? body.communicationProfile.audienceTypes.filter((v: unknown) => typeof v === "string" && v.trim().length >= 2)
+              : [],
+            contentVoices: Array.isArray(body.communicationProfile.contentVoices)
+              ? body.communicationProfile.contentVoices.filter((v: unknown) => typeof v === "string" && v.trim().length >= 2)
+              : [],
+            details: typeof body.communicationProfile.details === "string" ? body.communicationProfile.details : "",
+          }
+        : undefined;
+    const profile = CommunicationProfileSchema.safeParse(rawProfile);
     if (body.communicationProfile !== undefined && !profile.success) {
       return NextResponse.json({ error: "Perfil de comunicação inválido." }, { status: 400 });
     }

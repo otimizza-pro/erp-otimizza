@@ -144,6 +144,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, ...result });
     }
 
+    if (action === "ENHANCE_MANUAL_HOOK") {
+      const clientId = uuidSchema.parse(body.clientId);
+      if (!body.title || !String(body.title).trim()) {
+        return NextResponse.json({ error: "Escreva a ideia ou tema antes de gerar o gancho." }, { status: 400 });
+      }
+      const suggestion = await brainstormService.enhanceManualIdeaHook({
+        clientId,
+        title: String(body.title).trim(),
+        note: typeof body.note === "string" ? body.note.trim() : undefined,
+        sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl.trim() : undefined,
+      });
+      return NextResponse.json({ success: true, suggestion });
+    }
+
     if (action === "SAVE_FOR_LATER" || action === "SAVE_MANUAL") {
       const clientId = uuidSchema.parse(body.clientId);
       if (action === "SAVE_FOR_LATER" && body.ideaId) {
@@ -170,6 +184,9 @@ export async function POST(request: NextRequest) {
         rationale: body.rationale || "",
         team: body.team || "A",
         status: "SAVED_FOR_LATER",
+        sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : null,
+        sourceTitle: typeof body.sourceTitle === "string" ? body.sourceTitle : (typeof body.sourceUrl === "string" && body.sourceUrl.trim() ? "Referência manual" : null),
+        rawNote: typeof body.rawNote === "string" ? body.rawNote : null,
       });
       return NextResponse.json({ success: true, idea });
     }

@@ -49,6 +49,7 @@ export const FREE_TECHNIQUE_OPTIONS = [
   { id: "REVERSE", label: "Inversão (Erros a evitar)" },
   { id: "ANALOGY", label: "Analogia / Comparação" },
   { id: "WHAT_IF_LADDER", label: "Objeções ('E se...')" },
+  { id: "RECYCLE", label: "Reciclar posts que deram certo" },
 ] as const;
 
 export interface FocusSuggestion {

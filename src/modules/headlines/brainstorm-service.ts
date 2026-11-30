@@ -224,6 +224,7 @@ const MODE_STYLE_GUIDANCE: Record<string, string> = {
   REVERSE: "TÉCNICA DE INVERSÃO: liste erros que fazem o cliente perder dinheiro/tempo/resultado e inverta em alertas diretos.",
   ANALOGY: "TÉCNICA DE ANALOGIA: conecte o tema com comparações simples do dia a dia fáceis de visualizar.",
   WHAT_IF_LADDER: 'TÉCNICA "MAS E SE...": desdobre dúvidas e medos práticos do cliente em respostas concretas.',
+  RECYCLE: "RECICLAGEM: use os temas em ultimos_conteudos_publicados e historico_ideias_aprovadas_estilo para reembalar assuntos que já funcionaram com novos ganchos, ângulos e formatos sem repetir o título original.",
 };
 
 export async function generateBrainstormIdeas(
@@ -797,6 +798,9 @@ type SaveBrainstormIdeaInput = {
   team?: "A" | "B";
   modelName?: string | null;
   refinementHistory?: BrainstormRefinementHistory | null;
+  sourceUrl?: string | null;
+  sourceTitle?: string | null;
+  rawNote?: string | null;
 };
 
 export async function saveBrainstormIdea(input: SaveBrainstormIdeaInput, execute = query): Promise<BrainstormIdea> {
@@ -831,7 +835,62 @@ export async function saveBrainstormIdea(input: SaveBrainstormIdeaInput, execute
     ]
   );
 
-  return res.rows[0] as BrainstormIdea;
+  const created = res.rows[0] as BrainstormIdea;
+  if (created?.id && (input.sourceUrl || input.sourceTitle || input.rawNote)) {
+    const updated = await execute(
+      `UPDATE content_brainstorm_ideas
+       SET source_url = COALESCE($2, source_url),
+           source_title = COALESCE($3, source_title),
+           raw_note = COALESCE($4, raw_note)
+       WHERE id = $1
+       RETURNING *`,
+      [
+        created.id,
+        input.sourceUrl?.trim() || null,
+        input.sourceTitle?.trim() || null,
+        input.rawNote?.trim() || null,
+      ]
+    );
+    return (updated.rows[0] || created) as BrainstormIdea;
+  }
+
+  return created;
+}
+
+export async function enhanceManualIdeaHook(params: {
+  clientId: string;
+  title: string;
+  note?: string;
+  sourceUrl?: string;
+}): Promise<{ title: string; angle: string; rationale: string }> {
+  const context = await loadAiClientContext(params.clientId);
+  const schema = z.object({
+    title: z.string().min(1).max(300),
+    angle: z.string().min(1).max(120),
+    rationale: z.string().min(1).max(400),
+  });
+  const res = await generateWithOpenRouter({
+    model: strategyModel(),
+    temperature: 0.7,
+    reasoningEffort: "low",
+    maxTokens: 1200,
+    messages: [
+      {
+        role: "system",
+        content: `Você é um copywriter sênior. Transforme a anotação bruta do usuário em um gancho forte e direto de post para redes sociais, respeitando o tom e as restrições da marca.
+${GLOBAL_HUMANIZATION_RULES}
+Retorne SOMENTE JSON: {"title":"título/gancho forte e específico","angle":"abordagem curta","rationale":"por que funciona em 1 frase"}.`,
+      },
+      {
+        role: "user",
+        content: `EMPRESA: ${context.company.name} | NICHO: ${context.identity.market_niche || ""} | TOM: ${Array.isArray(context.identity.tone_of_voice) ? context.identity.tone_of_voice.join(", ") : ""} | RESTRIÇÕES: ${Array.isArray(context.identity.forbidden_words) ? context.identity.forbidden_words.join(", ") : ""}
+IDEIA BRUTA: ${params.title}
+${params.note ? `NOTA: ${params.note}` : ""}
+${params.sourceUrl ? `REFERÊNCIA: ${params.sourceUrl}` : ""}`,
+      },
+    ],
+  });
+  return parseAiJson(res.text, schema);
 }
 
 export async function rejectBrainstormIdea(ideaId: string, reason?: string): Promise<void> {

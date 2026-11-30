@@ -635,6 +635,9 @@ function Workspace({ clientId, companyName, projectPost }: {
   const [manualPain, setManualPain] = useState("");
   const [manualGoal, setManualGoal] = useState("");
   const [manualRationale, setManualRationale] = useState("");
+  const [manualSourceUrl, setManualSourceUrl] = useState("");
+  const [manualNote, setManualNote] = useState("");
+  const [improvingManualHook, setImprovingManualHook] = useState(false);
   const [convertingIdeaId, setConvertingIdeaId] = useState<string | null>(null);
   const convertingIdea = useRef(false);
 
@@ -1008,7 +1011,7 @@ function Workspace({ clientId, companyName, projectPost }: {
 
   // 1. Gerar Ideias com IA
   async function handleGenerateAiIdeas() {
-    if (brainstormMode === "FREE" && !freePrompt.trim() && !brainstormDirection.trim()) {
+    if (brainstormMode === "FREE" && freeTechnique !== "RECYCLE" && !freePrompt.trim() && !brainstormDirection.trim()) {
       setError("Descreva no campo livre o que você quer que a IA crie ou explore.");
       return;
     }
@@ -1036,7 +1039,7 @@ function Workspace({ clientId, companyName, projectPost }: {
           : brainstormMode === "SEASONAL"
           ? seasonalTopic.trim() || undefined
           : brainstormMode === "FREE"
-          ? freePrompt.trim() || brainstormDirection.trim() || undefined
+          ? freePrompt.trim() || brainstormDirection.trim() || (freeTechnique === "RECYCLE" ? "Reciclar posts anteriores com novos ângulos" : undefined)
           : undefined;
 
       const modeContext =
@@ -1306,7 +1309,40 @@ function Workspace({ clientId, companyName, projectPost }: {
     }
   }
 
-  // 6. Salvar ideia manual
+  // 6. Melhorar gancho manual com IA (opcional) e salvar ideia manual
+  async function handleEnhanceManualHook() {
+    if (!manualTitle.trim()) {
+      setError("Escreva a ideia ou anotação bruta antes de gerar o gancho.");
+      return;
+    }
+    setImprovingManualHook(true);
+    setError("");
+    try {
+      const res = await fetch("/api/headlines/brainstorm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ENHANCE_MANUAL_HOOK",
+          clientId,
+          title: manualTitle.trim(),
+          note: manualNote.trim() || undefined,
+          sourceUrl: manualSourceUrl.trim() || undefined,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.success || !d.suggestion) throw new Error(d.error || "Erro ao gerar gancho com IA.");
+      setManualTitle(d.suggestion.title);
+      if (d.suggestion.rationale) setManualRationale(d.suggestion.rationale);
+      if (d.suggestion.angle) setManualAngle(d.suggestion.angle);
+      setMessage("Gancho gerado! Revise e clique em Salvar no Banco de Ideias.");
+    } catch (e: unknown) {
+      const err = e as Error;
+      setError(err.message || "Erro ao gerar gancho com IA.");
+    } finally {
+      setImprovingManualHook(false);
+    }
+  }
+
   async function handleSaveManualIdea(e: React.FormEvent) {
     e.preventDefault();
     if (!manualTitle.trim()) {
@@ -1334,16 +1370,21 @@ function Workspace({ clientId, companyName, projectPost }: {
           painOrDesire: manualPain,
           goal: manualGoal,
           rationale: manualRationale,
+          sourceUrl: manualSourceUrl.trim() || undefined,
+          rawNote: manualNote.trim() || undefined,
         }),
       });
       const d = await res.json();
       if (!res.ok || !d.success) throw new Error(d.error || "Erro ao cadastrar ideia.");
-      setMessage("Ideia guardada com sucesso no mural!");
+      setMessage("Ideia salva direto no Banco de Ideias!");
       setShowManualModal(false);
       setManualTitle("");
       setManualPain("");
       setManualGoal("");
       setManualRationale("");
+      setManualSourceUrl("");
+      setManualNote("");
+      setBrainstormView("bank");
       await loadBrainstormData();
     } catch (e: unknown) {
       const err = e as Error;
@@ -2912,15 +2953,49 @@ function Workspace({ clientId, companyName, projectPost }: {
 
                 <form onSubmit={handleSaveManualIdea} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-bold text-zinc-700">Tema / Ideia Central do Conteúdo *</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-zinc-700">Tema / Ideia Central do Conteúdo *</label>
+                      <button
+                        type="button"
+                        onClick={() => void handleEnhanceManualHook()}
+                        disabled={improvingManualHook || !manualTitle.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Sparkles size={12} className={improvingManualHook ? "animate-spin" : ""} />
+                        {improvingManualHook ? "Gerando..." : "Gerar gancho com IA"}
+                      </button>
+                    </div>
                     <textarea
                       rows={2}
                       required
                       className={control}
                       value={manualTitle}
                       onChange={(e) => setManualTitle(e.target.value)}
-                      placeholder="Ex: 3 erros silenciosos de fluxo de caixa que comem o lucro da empresa"
+                      placeholder="Ex: Dúvida do WhatsApp, objeção ou ideia pronta (ex.: 3 erros no fluxo de caixa)"
                     />
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-700">Link de referência (Opcional)</label>
+                      <input
+                        type="url"
+                        className={control}
+                        value={manualSourceUrl}
+                        onChange={(e) => setManualSourceUrl(e.target.value)}
+                        placeholder="https://..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-700">Nota rápida / contexto (Opcional)</label>
+                      <input
+                        type="text"
+                        className={control}
+                        value={manualNote}
+                        onChange={(e) => setManualNote(e.target.value)}
+                        placeholder="Ex: Print enviado pelo cliente"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-2">
@@ -3006,7 +3081,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                       Cancelar
                     </button>
                     <button type="submit" className={buttonPrimary}>
-                      Guardar para a Próxima
+                      Salvar no Banco de Ideias
                     </button>
                   </div>
                 </form>

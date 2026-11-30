@@ -20,6 +20,7 @@ import {
   DollarSign,
   Building,
   Rocket,
+  Repeat,
   CheckCircle2,
 } from "lucide-react";
 import { ProjectTemplateRecord, ProjectType, ProjectPriority } from "@/modules/projects/types";
@@ -54,8 +55,9 @@ function buildSocialMediaProjectName(params: {
 }): string {
   let periodLabel = "";
   if (params.dateMode === "MONTH" && params.selectedMonth) {
-    const monthNum = Number(params.selectedMonth.split("-")[1]);
-    periodLabel = MONTH_NAMES_PT[monthNum - 1] || params.selectedMonth;
+    const [yearStr, monthStr] = params.selectedMonth.split("-");
+    const monthName = MONTH_NAMES_PT[Number(monthStr) - 1] || params.selectedMonth;
+    periodLabel = yearStr ? `${monthName}#${yearStr.slice(2)}` : monthName;
   } else if (params.startDate && params.dueDate) {
     periodLabel = `${formatShortBrDate(params.startDate)} - ${formatShortBrDate(params.dueDate)}`;
   }
@@ -74,6 +76,7 @@ function NewProjectFormContent() {
   const [nameManuallyEdited, setNameManuallyEdited] = useState<boolean>(false);
   const [description, setDescription] = useState<string>("");
   const [projectType, setProjectType] = useState<ProjectType>("STANDALONE");
+  const [isOnboardingMode, setIsOnboardingMode] = useState<boolean>(() => searchParams.get("onboarding") === "1");
   const [clientId, setClientId] = useState<string>(initialClientId);
   const [contractId, setContractId] = useState<string>(searchParams.get("contractId") || "");
 
@@ -403,47 +406,130 @@ function NewProjectFormContent() {
         {/* Formulário */}
         <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-6">
           {/* Tipo de Projeto e Modelo */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-2">
                 Tipo do Projeto *
               </label>
-              <select
-                value={projectType}
-                disabled={searchParams.get("onboarding") === "1"}
-                onChange={(e) => {
-                  const val = e.target.value as ProjectType;
-                  setProjectType(val);
-                  if (val === "RECURRING" && isOnboardingTemplate(templates.find(t => t.id === templateId)?.code)) handleTemplateChange("");
-                  if (val === "INTERNAL") {
-                    setClientId(INTERNAL_COMPANY_ID);
-                    setContractId("");
-                  }
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-zinc-300"
-              >
-                <option value="STANDALONE">Projeto Avulso (Entrega Específica)</option>
-                <option value="RECURRING">Projeto Recorrente (Operação Contratual)</option>
-                <option value="INTERNAL">Projeto Interno da Otimizza</option>
-              </select>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    {
+                      key: "STANDALONE",
+                      label: "Projeto Avulso",
+                      desc: "Entrega específica",
+                      icon: Briefcase,
+                      active: !isOnboardingMode && projectType === "STANDALONE",
+                      onSelect: () => {
+                        setIsOnboardingMode(false);
+                        setProjectType("STANDALONE");
+                        if (isOnboardingTemplate(templates.find(t => t.id === templateId)?.code)) handleTemplateChange("");
+                      },
+                    },
+                    {
+                      key: "RECURRING",
+                      label: "Projeto Recorrente",
+                      desc: "Operação mensal",
+                      icon: Repeat,
+                      active: !isOnboardingMode && projectType === "RECURRING",
+                      onSelect: () => {
+                        setIsOnboardingMode(false);
+                        setProjectType("RECURRING");
+                        if (isOnboardingTemplate(templates.find(t => t.id === templateId)?.code)) handleTemplateChange("");
+                      },
+                    },
+                    {
+                      key: "ONBOARDING",
+                      label: "Onboarding",
+                      desc: "Implantação inicial",
+                      icon: Rocket,
+                      active: isOnboardingMode,
+                      onSelect: () => {
+                        setIsOnboardingMode(true);
+                        setProjectType("STANDALONE");
+                        const currCode = templates.find(t => t.id === templateId)?.code;
+                        if (currCode && !isOnboardingTemplate(currCode)) handleTemplateChange("");
+                      },
+                    },
+                    {
+                      key: "INTERNAL",
+                      label: "Projeto Interno",
+                      desc: "Uso interno Otimizza",
+                      icon: Building,
+                      active: !isOnboardingMode && projectType === "INTERNAL",
+                      onSelect: () => {
+                        setIsOnboardingMode(false);
+                        setProjectType("INTERNAL");
+                        setClientId(INTERNAL_COMPANY_ID);
+                        setContractId("");
+                        if (isOnboardingTemplate(templates.find(t => t.id === templateId)?.code)) handleTemplateChange("");
+                      },
+                    },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const disabled = searchParams.get("onboarding") === "1" && item.key !== "ONBOARDING";
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={disabled}
+                      onClick={item.onSelect}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        item.active
+                          ? "border-zinc-900 bg-zinc-900 text-white shadow-sm"
+                          : "border-slate-200 bg-slate-50/60 text-slate-800 hover:border-slate-300 hover:bg-white"
+                      }`}
+                    >
+                      <div
+                        className={`rounded-lg p-1.5 shrink-0 ${
+                          item.active ? "bg-white/15 text-white" : "bg-white border border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold leading-tight">{item.label}</span>
+                        <span
+                          className={`block text-[11px] mt-0.5 leading-tight ${
+                            item.active ? "text-zinc-300" : "text-slate-500"
+                          }`}
+                        >
+                          {item.desc}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                 <Layers className="w-3.5 h-3.5 text-zinc-800" />
-                Clonar Modelo / Template (Opcional)
+                {isOnboardingMode ? "Modelo de Onboarding" : "Serviço / Modelo do Projeto (Opcional)"}
               </label>
               <select
                 value={templateId}
                 onChange={(e) => handleTemplateChange(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-zinc-300"
               >
-                <option value="">{searchParams.get("onboarding") === "1" ? "Onboarding dos serviços deste contrato" : "Nenhum (Começar com etapas padrão)"}</option>
-                {templates.filter(t => searchParams.get("onboarding") === "1" ? isOnboardingTemplate(t.code) : projectType !== "RECURRING" || !isOnboardingTemplate(t.code)).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.estimatedHours}h - {t.estimatedDays} dias)
-                  </option>
-                ))}
+                <option value="">
+                  {isOnboardingMode
+                    ? "Selecione o Onboarding (Web, Social Media ou Tráfego Pago)..."
+                    : "Nenhum (Começar com etapas padrão)"}
+                </option>
+                {templates
+                  .filter((t) =>
+                    isOnboardingMode
+                      ? ["ONB-WEBSITE", "ONB-SOCIAL", "ONB-TRAFEGO"].includes(t.code) || t.id === templateId
+                      : !isOnboardingTemplate(t.code),
+                  )
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.estimatedHours}h - {t.estimatedDays} dias)
+                    </option>
+                  ))}
               </select>
             </div>
           </div>
@@ -553,7 +639,7 @@ function NewProjectFormContent() {
                 setNameManuallyEdited(true);
                 setName(e.target.value);
               }}
-              placeholder="Ex: Social Media - Novembro - Studio TRG"
+              placeholder="Ex: Social Media - Dezembro#26 - Studio TRG"
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
             />
           </div>

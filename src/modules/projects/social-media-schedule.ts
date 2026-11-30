@@ -6,6 +6,7 @@ export const formatCountsSchema = z.object({
   staticPost: z.number().int().min(0).max(31).default(0),
   carousel: z.number().int().min(0).max(31).default(0),
   stories: z.number().int().min(0).max(31).default(0),
+  byWeekdays: z.boolean().optional(),
 });
 export type SocialFormatCounts = z.infer<typeof formatCountsSchema>;
 
@@ -15,6 +16,7 @@ export const socialMediaScheduleSchema = z.object({
     .refine(days => new Set(days).size === days.length),
   customDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   formatCounts: formatCountsSchema.optional(),
+  cadenceMode: z.enum(["COUNT", "WEEKDAYS"]).optional(),
 });
 
 export type SocialMediaSchedule = z.infer<typeof socialMediaScheduleSchema>;
@@ -99,6 +101,18 @@ export function projectPostSlots(month: string, schedule: SocialMediaSchedule, c
   const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
   const dates = Array.from({ length: lastDay }, (_, index) => new Date(Date.UTC(year, number - 1, index + 1)))
     .filter(date => schedule.weekdays.includes(date.getUTCDay()));
+
+  if (schedule.cadenceMode === "WEEKDAYS" || schedule.formatCounts?.byWeekdays) {
+    return dates.map((slot, index) => ({
+      date: slot.toISOString().slice(0, 10),
+      title: buildProjectPostTitle({
+        postNumber: index + 1,
+        clientName: company,
+        format: "Post estático",
+      }),
+      number: index + 1,
+    }));
+  }
 
   if (dates.length < schedule.postsPerMonth) {
     throw new Error(`Este mês tem ${dates.length} datas nos dias escolhidos. Reduza a quantidade de posts ou selecione mais dias.`);

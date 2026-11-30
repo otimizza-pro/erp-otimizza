@@ -23,6 +23,45 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { ProjectTemplateRecord, ProjectType, ProjectPriority } from "@/modules/projects/types";
+
+const MONTH_NAMES_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+function formatShortBrDate(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0].slice(2)}`;
+}
+
+function buildSocialMediaProjectName(params: {
+  clientName: string;
+  dateMode: "CUSTOM" | "MONTH";
+  selectedMonth: string;
+  startDate: string;
+  dueDate: string;
+}): string {
+  let periodLabel = "";
+  if (params.dateMode === "MONTH" && params.selectedMonth) {
+    const monthNum = Number(params.selectedMonth.split("-")[1]);
+    periodLabel = MONTH_NAMES_PT[monthNum - 1] || params.selectedMonth;
+  } else if (params.startDate && params.dueDate) {
+    periodLabel = `${formatShortBrDate(params.startDate)} - ${formatShortBrDate(params.dueDate)}`;
+  }
+
+  return ["Social Media", periodLabel, params.clientName.trim()].filter(Boolean).join(" - ");
+}
 import { INTERNAL_COMPANY_ID } from "@/modules/clients/internal-company";
 
 function NewProjectFormContent() {
@@ -32,6 +71,7 @@ function NewProjectFormContent() {
   const initialClientId = searchParams.get("clientId") || (selectedCompany.isOtimizza ? INTERNAL_COMPANY_ID : selectedCompany.id);
 
   const [name, setName] = useState<string>("");
+  const [nameManuallyEdited, setNameManuallyEdited] = useState<boolean>(false);
   const [description, setDescription] = useState<string>("");
   const [projectType, setProjectType] = useState<ProjectType>("STANDALONE");
   const [clientId, setClientId] = useState<string>(initialClientId);
@@ -232,13 +272,16 @@ function NewProjectFormContent() {
 
     const tmpl = templates.find((t) => t.id === tmplId);
     if (tmpl) {
-      if (!name) setName(tmpl.name);
+      const isSocial = isEditorialTemplate(tmpl.code, tmpl.name);
+      if (!isSocial && !name) setName(tmpl.name);
       if (!description) setDescription(tmpl.description || "");
       if (tmpl.estimatedHours > 0) setEstimatedHours(tmpl.estimatedHours);
 
-      const d = new Date(startDate);
-      d.setDate(d.getDate() + (tmpl.estimatedDays || 30));
-      setDueDate(d.toISOString().substring(0, 10));
+      if (!isSocial || dateMode !== "MONTH") {
+        const d = new Date(startDate);
+        d.setDate(d.getDate() + (tmpl.estimatedDays || 30));
+        setDueDate(d.toISOString().substring(0, 10));
+      }
     }
   };
 
@@ -252,6 +295,25 @@ function NewProjectFormContent() {
   useEffect(() => {
     setPlanSocialMedia(isSocialMediaTemplate);
   }, [isSocialMediaTemplate]);
+
+  useEffect(() => {
+    if (!isSocialMediaTemplate || nameManuallyEdited) return;
+    const selectedClient = clients.find((c) => c.id === clientId);
+    const rawName = selectedClient?.name || "";
+    const shortClientName =
+      clientId === INTERNAL_COMPANY_ID
+        ? "Otimizza Growth"
+        : rawName.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    setName(
+      buildSocialMediaProjectName({
+        clientName: shortClientName,
+        dateMode,
+        selectedMonth,
+        startDate,
+        dueDate,
+      }),
+    );
+  }, [isSocialMediaTemplate, nameManuallyEdited, clients, clientId, dateMode, selectedMonth, startDate, dueDate]);
 
   const calculateDate = (baseDateStr: string, daysToAdd: number) => {
     if (!baseDateStr) return "-";
@@ -487,8 +549,11 @@ function NewProjectFormContent() {
               type="text"
               required
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ex: Gestão de Tráfego Pago - Outubro/2026"
+              onChange={(e) => {
+                setNameManuallyEdited(true);
+                setName(e.target.value);
+              }}
+              placeholder="Ex: Social Media - Novembro - Studio TRG"
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
             />
           </div>

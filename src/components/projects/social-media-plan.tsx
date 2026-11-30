@@ -77,6 +77,85 @@ function AutoTextarea({
   );
 }
 
+const PILLAR_GOAL_PRESETS: Record<string, string[]> = {
+  ATRACAO: [
+    "Atrair novos seguidores qualificados pelo problema central",
+    "Gerar compartilhamentos por identificação imediata",
+    "Despertar consciência para um erro silencioso do dia a dia",
+    "Quebrar um mito comum do mercado para chamar atenção",
+    "Ampliar alcance orgânico com curiosidade ou fato surpreendente",
+    "Mostrar contraste visual entre jeito amador e jeito estratégico",
+    "Chamar atenção para sinais de alerta (red flags) que o público ignora",
+    "Gerar identificação rápida com humor situacional do nicho",
+    "Traduzir um termo técnico complexo em linguagem simples",
+    "Conectar uma notícia ou trend atual à realidade do público",
+  ],
+  AUTORIDADE: [
+    "Educar o público e consolidar autoridade técnica no assunto",
+    "Gerar salvamentos como material prático de consulta",
+    "Ensinar critério técnico para o cliente saber escolher melhor",
+    "Explicar o passo a passo de um processo ou método próprio",
+    "Demonstrar profundidade técnica sem jargão excessivo",
+    "Responder uma dúvida frequente com clareza e embasamento",
+    "Apresentar diagnóstico estruturado de causa e consequência",
+    "Comparar alternativas do mercado com critérios objetivos",
+    "Construir confiança mostrando bastidores técnicos do trabalho",
+    "Preparar o público para entender por que a solução funciona",
+  ],
+  CONEXAO: [
+    "Humanizar a marca mostrando equipe, rotina e bastidores reais",
+    "Gerar conversa e comentários espontâneos da audiência",
+    "Reforçar valores, propósito e o que a marca defende",
+    "Criar vínculo emocional com a história e trajetória do negócio",
+    "Aproximar o porta-voz do público com opinião autêntica",
+    "Mostrar o cuidado por trás da entrega além do serviço em si",
+    "Valorizar conquistas e marcos reais do cliente ou da equipe",
+    "Gerar identificação com desafios reais da rotina do público",
+    "Fortalecer comunidade convidando o público a participar",
+    "Transmitir acolhimento, transparência e proximidade",
+  ],
+  PROVA_SOCIAL: [
+    "Comprovar resultado real com história e contexto do cliente",
+    "Quebrar objeção de preço mostrando o valor percebido da entrega",
+    "Quebrar objeção de prazo ou dificuldade de execução",
+    "Reduzir medo ou insegurança de dar o primeiro passo",
+    "Validar a metodologia com depoimento ou avaliação autêntica",
+    "Mostrar evolução real do antes para o depois com transparência",
+    "Responder publicamente uma dúvida crítica de quem está quase fechando",
+    "Demonstrar consistência com múltiplos casos ou feedbacks reais",
+    "Reforçar segurança e previsibilidade para quem compara opções",
+    "Ajudar o indeciso a se enxergar tendo o mesmo resultado",
+  ],
+  CONVERSAO: [
+    "Conduzir o interessado para agendamento de avaliação ou diagnóstico",
+    "Gerar pedidos de orçamento direto no WhatsApp ou Direct",
+    "Apresentar oferta ou serviço principal com clareza de benefícios",
+    "Explicar como funciona a contratação e os próximos passos",
+    "Mostrar o que está incluso na entrega para acelerar a decisão",
+    "Direcionar para página de vendas, link da bio ou formulário",
+    "Criar motivo claro para agir agora sem promessa milagrosa",
+    "Destacar diferencial exclusivo da oferta frente às alternativas",
+    "Filtrar e atrair o cliente certo para o atendimento comercial",
+    "Converter audiência já aquecida em oportunidade comercial",
+  ],
+};
+
+function getGoalPresetsForPillar(pillarName?: string | null): string[] {
+  const norm = (pillarName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (norm.includes("atrac")) return PILLAR_GOAL_PRESETS.ATRACAO;
+  if (norm.includes("autorid") || norm.includes("educac")) return PILLAR_GOAL_PRESETS.AUTORIDADE;
+  if (norm.includes("conex")) return PILLAR_GOAL_PRESETS.CONEXAO;
+  if (norm.includes("prova") || norm.includes("objec")) return PILLAR_GOAL_PRESETS.PROVA_SOCIAL;
+  if (norm.includes("conver") || norm.includes("ofert")) return PILLAR_GOAL_PRESETS.CONVERSAO;
+  return [
+    ...PILLAR_GOAL_PRESETS.ATRACAO.slice(0, 2),
+    ...PILLAR_GOAL_PRESETS.AUTORIDADE.slice(0, 2),
+    ...PILLAR_GOAL_PRESETS.CONEXAO.slice(0, 2),
+    ...PILLAR_GOAL_PRESETS.PROVA_SOCIAL.slice(0, 2),
+    ...PILLAR_GOAL_PRESETS.CONVERSAO.slice(0, 2),
+  ];
+}
+
 const statusLabels: Record<string, string> = {
   PLANNED: "Planejado", IN_CREATION: "Em criação", APPROVED: "Aprovado",
   SCHEDULED: "Agendado", PUBLISHED: "Publicado",
@@ -106,12 +185,14 @@ export function SocialMediaScheduleFields({
     }
   }, [baseDate]);
 
+  const isByWeekdays = value.cadenceMode === "WEEKDAYS" || Boolean(value.formatCounts?.byWeekdays);
+
   // Lista de datas selecionadas
   const selectedDates = useMemo(() => {
     if (value.customDates && value.customDates.length > 0) {
       return [...new Set(value.customDates)].sort();
     }
-    // Se não tiver customDates, gera as datas sugeridas a partir de postsPerMonth + weekdays
+    // Se não tiver customDates, gera as datas sugeridas a partir de postsPerMonth + weekdays (ou todos os dias no modo WEEKDAYS)
     try {
       const [year, monthNum] = currentMonth.split("-").map(Number);
       const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
@@ -121,6 +202,7 @@ export function SocialMediaScheduleFields({
       }).filter(item => value.weekdays.includes(item.day));
 
       if (matchingDates.length === 0) return [];
+      if (isByWeekdays) return matchingDates.map(m => m.str);
 
       const count = Math.min(value.postsPerMonth, matchingDates.length);
       const dates: string[] = [];
@@ -132,7 +214,7 @@ export function SocialMediaScheduleFields({
     } catch {
       return [];
     }
-  }, [value.customDates, value.postsPerMonth, value.weekdays, currentMonth]);
+  }, [value.customDates, value.postsPerMonth, value.weekdays, currentMonth, isByWeekdays]);
 
   // Navegação de mês
   const handlePrevMonth = () => {
@@ -223,30 +305,97 @@ export function SocialMediaScheduleFields({
     <div className="space-y-4 pt-1">
       {/* 1. Quantidade de posts com atalhos rápidos */}
       <div className="bg-zinc-50/70 border border-zinc-200 rounded-xl p-3.5 space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <label className="block text-xs font-medium text-zinc-900">
-              Quantidade de publicações no ciclo
-            </label>
-            <span className="text-xs text-zinc-500">Meta mensal para geração de pautas</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={1}
-              max={31}
-              value={value.postsPerMonth || ""}
-              onChange={e => {
-                const num = Math.max(1, Math.min(31, Number(e.target.value) || 1));
-                onChange({ ...value, postsPerMonth: num, customDates: undefined });
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-zinc-200/60">
+          <span className="text-[11px] font-semibold text-zinc-600">Modo de cadência</span>
+          <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...value,
+                  cadenceMode: "COUNT",
+                  customDates: undefined,
+                  formatCounts: {
+                    reels: value.formatCounts?.reels ?? 0,
+                    staticPost: value.formatCounts?.staticPost ?? 0,
+                    carousel: value.formatCounts?.carousel ?? 0,
+                    stories: value.formatCounts?.stories ?? 0,
+                    byWeekdays: false,
+                  },
+                })
+              }
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition cursor-pointer ${
+                !isByWeekdays ? "bg-zinc-900 text-white" : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              Quantidade fixa
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const [year, monthNum] = currentMonth.split("-").map(Number);
+                const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+                const matchingCount = Array.from({ length: lastDay }, (_, i) =>
+                  new Date(Date.UTC(year, monthNum - 1, i + 1)).getUTCDay(),
+                ).filter(day => value.weekdays.includes(day)).length;
+                onChange({
+                  ...value,
+                  cadenceMode: "WEEKDAYS",
+                  postsPerMonth: Math.max(1, matchingCount),
+                  customDates: undefined,
+                  formatCounts: {
+                    reels: value.formatCounts?.reels ?? 0,
+                    staticPost: value.formatCounts?.staticPost ?? 0,
+                    carousel: value.formatCounts?.carousel ?? 0,
+                    stories: value.formatCounts?.stories ?? 0,
+                    byWeekdays: true,
+                  },
+                });
               }}
-              className="w-18 h-8 px-2.5 bg-white border border-zinc-200 rounded-lg text-center font-mono font-medium text-zinc-900 text-sm focus:outline-none focus:border-zinc-400 focus:ring-1 focus:ring-zinc-400"
-            />
-            <span className="text-xs text-zinc-500">posts</span>
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition cursor-pointer ${
+                isByWeekdays ? "bg-zinc-900 text-white" : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              Por dias da semana
+            </button>
           </div>
         </div>
 
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <label className="block text-xs font-medium text-zinc-900">
+              {isByWeekdays ? "Publicações seguindo dias da semana" : "Quantidade de publicações no ciclo"}
+            </label>
+            <span className="text-xs text-zinc-500">
+              {isByWeekdays
+                ? "Usa todas as ocorrências dos dias selecionados em cada mês (12, 13, 14...)"
+                : "Meta mensal para geração de pautas"}
+            </span>
+          </div>
+          {isByWeekdays ? (
+            <span className="inline-flex items-center rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-800 tabular-nums">
+              {selectedDates.length} posts neste mês
+            </span>
+          ) : (
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={value.postsPerMonth || ""}
+                onChange={e => {
+                  const num = Math.max(1, Math.min(31, Number(e.target.value) || 1));
+                  onChange({ ...value, postsPerMonth: num, customDates: undefined });
+                }}
+                className="w-18 h-8 px-2.5 bg-white border border-zinc-200 rounded-lg text-center font-mono font-medium text-zinc-900 text-sm focus:outline-none focus:border-zinc-400 focus:ring-1 focus:ring-zinc-400"
+              />
+              <span className="text-xs text-zinc-500">posts</span>
+            </div>
+          )}
+        </div>
+
         {/* Atalhos rápidos de quantidade */}
+        {!isByWeekdays && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           <span className="text-xs text-zinc-400 mr-1">Atalhos:</span>
           {presetCounts.map(count => (
@@ -263,6 +412,7 @@ export function SocialMediaScheduleFields({
             </button>
           ))}
         </div>
+        )}
         {/* Mix de Formatos do Feed (Vídeos, Artes Estáticas, Carrosséis) + Stories Extras */}
         <div className="pt-2 border-t border-zinc-200/70 space-y-3">
           <div className="space-y-2">
@@ -373,9 +523,19 @@ export function SocialMediaScheduleFields({
                   const nextWeekdays = isSelected
                     ? value.weekdays.filter(item => item !== idx)
                     : [...value.weekdays, idx];
+                  let nextCount = value.postsPerMonth;
+                  if (isByWeekdays) {
+                    const [year, monthNum] = currentMonth.split("-").map(Number);
+                    const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+                    const matchingCount = Array.from({ length: lastDay }, (_, i) =>
+                      new Date(Date.UTC(year, monthNum - 1, i + 1)).getUTCDay(),
+                    ).filter(day => nextWeekdays.includes(day)).length;
+                    nextCount = Math.max(1, matchingCount);
+                  }
                   onChange({
                     ...value,
                     weekdays: nextWeekdays,
+                    postsPerMonth: nextCount,
                     customDates: undefined, // recalcula baseado nos novos dias
                   });
                 }}
@@ -1427,8 +1587,25 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
                             </select>
                           </label>
 
-                          <label className="block">
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Objetivo da Peça</span>
+                          <div className="block space-y-1">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Objetivo da Peça</span>
+                            {!locked && (
+                              <select
+                                value=""
+                                onChange={e => {
+                                  const chosen = e.target.value;
+                                  if (!chosen) return;
+                                  setGoalDrafts(prev => ({ ...prev, [post.id]: chosen }));
+                                  patchBrief({ goal: chosen });
+                                }}
+                                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-600 focus:outline-none focus:border-emerald-500"
+                              >
+                                <option value="">Atalhos por pilar (10 sugestões)...</option>
+                                {getGoalPresetsForPillar(post.pillarName).map(preset => (
+                                  <option key={preset} value={preset}>{preset}</option>
+                                ))}
+                              </select>
+                            )}
                             <AutoTextarea
                               disabled={locked}
                               placeholder="Ex.: Educar e gerar autoridade"
@@ -1440,7 +1617,7 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
                               }}
                               className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                             />
-                          </label>
+                          </div>
                         </div>
 
                         {/* Especificações Técnicas Específicas do Formato */}

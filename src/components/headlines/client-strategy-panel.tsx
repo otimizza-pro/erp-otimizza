@@ -1462,7 +1462,7 @@ export function ClientStrategyPanel({
               </p>
             </div>
             <Link
-              href="/prompt-creator?tab=EDITORIAL"
+              href="/social/editorial"
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-bold text-zinc-700 hover:bg-zinc-50 transition"
             >
               <BookOpen size={14} />
@@ -1520,7 +1520,7 @@ export function ClientStrategyPanel({
               <div className="col-span-full rounded-xl border border-dashed border-zinc-300 p-8 text-center">
                 <p className="text-xs text-zinc-500">Nenhum pilar editorial cadastrado para esta empresa ainda.</p>
                 <Link
-                  href="/prompt-creator?tab=EDITORIAL"
+                  href="/social/editorial"
                   className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:underline"
                 >
                   Criar primeiro pilar editorial →

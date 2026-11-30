@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/auth/require-auth";
 import { z } from "zod";
 import * as brainstormService from "@/modules/headlines/brainstorm-service";
+import { listUpcomingSeasonalSources } from "@/modules/headlines/brainstorm-sources";
 import { buildWeeklyReview, getWeeklyReview } from "@/modules/headlines/brainstorm-weekly";
 
 export const maxDuration = 120;
@@ -9,7 +10,7 @@ export const maxDuration = 120;
 const uuidSchema = z.string().uuid();
 const searchSchema = z.object({
   clientId: uuidSchema,
-  mode: z.enum(["PILLARS", "NEWS", "TRENDS", "SEASONAL"]).default("PILLARS"),
+  mode: z.enum(["PILLARS", "NEWS", "TRENDS", "SEASONAL", "FREE"]).default("PILLARS"),
   pillarId: uuidSchema.optional(),
   editorialLineId: uuidSchema.optional(),
   direction: z.string().trim().max(1000).optional(),
@@ -21,6 +22,10 @@ const searchSchema = z.object({
   offerId: uuidSchema.optional(),
   audienceAngle: z.string().trim().max(255).optional(),
   angleFocus: z.string().trim().max(1000).optional(),
+  customTopic: z.string().trim().max(1500).optional(),
+  sourceUrl: z.string().trim().max(500).optional(),
+  modeContext: z.string().trim().max(1000).optional(),
+  styleChoice: z.string().trim().max(120).optional(),
 });
 
 export async function GET(request: NextRequest) {
@@ -43,12 +48,13 @@ export async function GET(request: NextRequest) {
     const format = searchParams.get("format") || undefined;
     const status = searchParams.get("status") || undefined;
 
-    const [pillarsAndLines, ideas, inboxIdeas, rejectedIdeas, weeklyReview] = await Promise.all([
+    const [pillarsAndLines, ideas, inboxIdeas, rejectedIdeas, weeklyReview, upcomingSeasonalDates] = await Promise.all([
       brainstormService.listPillarsAndLines(validClientId),
       brainstormService.listBrainstormIdeas(validClientId, { pillarId, format, status }),
       brainstormService.listBrainstormIdeas(validClientId, { status: "INBOX" }),
       brainstormService.listRejectedIdeas(validClientId),
       getWeeklyReview(validClientId),
+      listUpcomingSeasonalSources(validClientId).catch(() => []),
     ]);
 
     return NextResponse.json({
@@ -58,6 +64,7 @@ export async function GET(request: NextRequest) {
       inboxIdeas,
       rejectedIdeas,
       weeklyReview,
+      upcomingSeasonalDates,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Erro ao carregar dados do brainstorm.";

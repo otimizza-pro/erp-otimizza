@@ -37,7 +37,7 @@ export function seasonalSources(today: string): BrainstormSource[] {
     .map(({ date, name }) => ({ date, title: name, key: seasonalKey(date, name) }));
 }
 
-async function clientSeasonalSources(today: string, clientId: string) {
+export async function clientSeasonalSources(today: string, clientId: string): Promise<BrainstormSource[]> {
   const end = shiftBrainstormDay(today, 59);
   const months = [...new Set(Array.from({ length: 60 }, (_, offset) => shiftBrainstormDay(today, offset).slice(0, 7)))];
   const [custom, ...reference] = await Promise.all([
@@ -57,6 +57,10 @@ async function clientSeasonalSources(today: string, clientId: string) {
   return [...new Map([...external, ...own].map(source => [source.key, source])).values()];
 }
 
+export async function listUpcomingSeasonalSources(clientId: string) {
+  return clientSeasonalSources(brainstormDay(), clientId);
+}
+
 function rssField(item: string, name: string) {
   const raw = item.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"))?.[1].trim() || "";
   const value = raw.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, "$1");
@@ -64,7 +68,7 @@ function rssField(item: string, name: string) {
 }
 
 export async function discoverBrainstormSources(
-  mode: Exclude<BrainstormMode, "PILLARS">,
+  mode: Exclude<BrainstormMode, "PILLARS" | "FREE">,
   today: string,
   context: AiClientContext,
 ): Promise<BrainstormSource[]> {

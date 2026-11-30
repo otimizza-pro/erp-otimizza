@@ -1,3 +1,12 @@
-import {Suspense} from "react";
-import {ContentSettingsWorkspace} from "@/components/content-studio/settings-workspace";
-export default function ContentSettingsPage(){return <Suspense fallback={<p role="status">Carregando configurações...</p>}><ContentSettingsWorkspace/></Suspense>;}
+import { redirect } from "next/navigation";
+
+export default async function ContentSettingsRedirectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
+  if (tab === "publicos") redirect("/strategy?tab=publicos");
+  if (tab === "perfil") redirect("/strategy?tab=dna");
+  redirect("/social/editorial");
+}

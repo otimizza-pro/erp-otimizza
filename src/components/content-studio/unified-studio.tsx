@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ProjectPostPicker, type PlannedProjectPost } from "@/components/content-studio/project-post-picker";
 import { SocialWorkflowStepper } from "@/components/content-studio/social-workflow-stepper";
 import { ContentCalendar } from "@/components/operations/content-calendar";
-import { ContentSettingsWorkspace } from "@/components/content-studio/settings-workspace";
 import { toast } from "@/components/ui/toast-provider";
 import { confirmAction } from "@/components/ui/confirm-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,9 +19,12 @@ import {
   BRAINSTORM_ANGLES,
   type BrainstormAngleId,
   type FocusSuggestion,
+  TREND_STYLE_OPTIONS,
+  SEASONAL_FOCUS_OPTIONS,
+  FREE_GOAL_OPTIONS,
+  FREE_TECHNIQUE_OPTIONS,
 } from "@/modules/headlines/brainstorm-modes";
 import { suggestPostFits } from "@/modules/headlines/brainstorm-post-fit";
-import { BrainstormInboxPanel, type InboxIdeaItem } from "./brainstorm-inbox-panel";
 import { ProductionChecklist } from "@/components/content-studio/production-checklist";
 import { ContentDeliveryPanel } from "@/components/content-studio/content-delivery-panel";
 import type { Context, WorkspaceState, Run, Candidate, ModelSlot } from "@/modules/headlines/types";
@@ -386,7 +388,21 @@ function HeadlineWorkspace() {
     return () => controller.abort();
   }, [postId]);
 
-  if (topTab === "CALENDAR" || topTab === "EDITORIAL") {
+  useEffect(() => {
+    if (topTab === "EDITORIAL") {
+      router.replace("/social/editorial");
+    }
+  }, [topTab, router]);
+
+  if (topTab === "EDITORIAL") {
+    return (
+      <main className="mx-auto max-w-[1800px] p-6 text-xs text-zinc-500">
+        <p role="status">Redirecionando para Linha Editorial…</p>
+      </main>
+    );
+  }
+
+  if (topTab === "CALENDAR") {
     const viewClientId = explicitClientId || contentCompanyId(selectedCompany);
     return (
       <main className="mx-auto max-w-[1800px] space-y-6 p-4 md:p-8 text-zinc-900">
@@ -394,7 +410,7 @@ function HeadlineWorkspace() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
-              {topTab === "CALENDAR" ? "Calendário de Conteúdo" : "Linhas Editoriais & Configurações"}
+              Calendário de Conteúdo
             </h1>
             <p className="text-xs text-zinc-500 mt-1">{selectedCompany.name}</p>
           </div>
@@ -404,22 +420,16 @@ function HeadlineWorkspace() {
             </Link>
             <Link
               href="/prompt-creator?tab=CALENDAR"
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${topTab === "CALENDAR" ? "bg-white text-zinc-950 shadow-2xs" : "text-zinc-600 hover:text-zinc-950"}`}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-zinc-950 shadow-2xs"
             >
               Calendário
-            </Link>
-            <Link
-              href="/prompt-creator?tab=EDITORIAL"
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${topTab === "EDITORIAL" ? "bg-white text-zinc-950 shadow-2xs" : "text-zinc-600 hover:text-zinc-950"}`}
-            >
-              Linhas Editoriais
             </Link>
             <Link href="/prompt-creator/saved" className="px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 hover:text-zinc-950">
               Feed & Criativos
             </Link>
           </div>
         </div>
-        {topTab === "CALENDAR" ? <ContentCalendar key={viewClientId} clientId={viewClientId} /> : <ContentSettingsWorkspace />}
+        <ContentCalendar key={viewClientId} clientId={viewClientId} />
       </main>
     );
   }
@@ -505,6 +515,17 @@ function Workspace({ clientId, companyName, projectPost }: {
   const [selectedPillarId, setSelectedPillarId] = useState<string>("");
   const [selectedLineId, setSelectedLineId] = useState<string>("");
   const [brainstormDirection, setBrainstormDirection] = useState("");
+  const [newsTopic, setNewsTopic] = useState("");
+  const [newsUrl, setNewsUrl] = useState("");
+  const [newsConnection, setNewsConnection] = useState("");
+  const [trendTopic, setTrendTopic] = useState("");
+  const [trendStyle, setTrendStyle] = useState<string>("AUTO");
+  const [upcomingSeasonalDates, setUpcomingSeasonalDates] = useState<Array<{ key: string; title: string; date: string; url?: string }>>([]);
+  const [seasonalTopic, setSeasonalTopic] = useState("");
+  const [seasonalFocus, setSeasonalFocus] = useState<string>("AUTO");
+  const [freePrompt, setFreePrompt] = useState("");
+  const [freeGoal, setFreeGoal] = useState<string>("AUTO");
+  const [freeTechnique, setFreeTechnique] = useState<string>("STANDARD");
 
   useEffect(() => {
     setSelectedOffer("");
@@ -512,6 +533,16 @@ function Workspace({ clientId, companyName, projectPost }: {
     setSelectedAngleId("EXPLORE");
     setAngleFocusText("");
     setFocusSuggestions([]);
+    setNewsTopic("");
+    setNewsUrl("");
+    setNewsConnection("");
+    setTrendTopic("");
+    setTrendStyle("AUTO");
+    setSeasonalTopic("");
+    setSeasonalFocus("AUTO");
+    setFreePrompt("");
+    setFreeGoal("AUTO");
+    setFreeTechnique("STANDARD");
     setAiGeneratedIdeas([]);
   }, [clientId]);
 
@@ -530,8 +561,7 @@ function Workspace({ clientId, companyName, projectPost }: {
     }
   };
   const [brainstormMode, setBrainstormMode] = useState<BrainstormMode>("PILLARS");
-  const [brainstormView, setBrainstormView] = useState<"inbox" | "discover" | "bank" | "rejected">("discover");
-  const [inboxIdeas, setInboxIdeas] = useState<InboxIdeaItem[]>([]);
+  const [brainstormView, setBrainstormView] = useState<"discover" | "bank" | "rejected">("discover");
   const [brainstormFormat, setBrainstormFormat] = useState("Todos");
   const hydratedProjectPostKey = useRef("");
 
@@ -653,9 +683,9 @@ function Workspace({ clientId, companyName, projectPost }: {
       setPillars(d.pillars || []);
       setEditorialLines(d.lines || []);
       setSavedIdeas(d.ideas || []);
-      setInboxIdeas(d.inboxIdeas || []);
       setRejectedIdeas(d.rejectedIdeas || []);
       setWeeklyReview(d.weeklyReview || null);
+      setUpcomingSeasonalDates(Array.isArray(d.upcomingSeasonalDates) ? d.upcomingSeasonalDates : []);
 
       if (catRes.ok) {
         const catData = await catRes.json();
@@ -978,18 +1008,52 @@ function Workspace({ clientId, companyName, projectPost }: {
 
   // 1. Gerar Ideias com IA
   async function handleGenerateAiIdeas() {
+    if (brainstormMode === "FREE" && !freePrompt.trim() && !brainstormDirection.trim()) {
+      setError("Descreva no campo livre o que você quer que a IA crie ou explore.");
+      return;
+    }
+
     setGeneratingIdeas(true);
     setError("");
     setMessage("");
     try {
-      const activeOfferName =
-        selectedOffer === "custom"
+      const isPillars = brainstormMode === "PILLARS";
+      const activeOfferName = isPillars
+        ? selectedOffer === "custom"
           ? customOfferName.trim()
           : selectedOffer
           ? catalogOffers.find((o) => o.id === selectedOffer)?.name
+          : undefined
+        : undefined;
+      const activeOfferId = isPillars && selectedOffer && selectedOffer !== "custom" ? selectedOffer : undefined;
+      const activeAngle = isPillars ? BRAINSTORM_ANGLES.find((a) => a.id === selectedAngleId)?.label : undefined;
+
+      const customTopic =
+        brainstormMode === "NEWS"
+          ? newsTopic.trim() || undefined
+          : brainstormMode === "TRENDS"
+          ? trendTopic.trim() || undefined
+          : brainstormMode === "SEASONAL"
+          ? seasonalTopic.trim() || undefined
+          : brainstormMode === "FREE"
+          ? freePrompt.trim() || brainstormDirection.trim() || undefined
           : undefined;
-      const activeOfferId = selectedOffer && selectedOffer !== "custom" ? selectedOffer : undefined;
-      const activeAngle = BRAINSTORM_ANGLES.find((a) => a.id === selectedAngleId)?.label;
+
+      const modeContext =
+        brainstormMode === "NEWS"
+          ? newsConnection.trim() || undefined
+          : brainstormMode === "FREE" && freeGoal !== "AUTO"
+          ? FREE_GOAL_OPTIONS.find((g) => g.id === freeGoal)?.label
+          : undefined;
+
+      const styleChoice =
+        brainstormMode === "TRENDS" && trendStyle !== "AUTO"
+          ? trendStyle
+          : brainstormMode === "SEASONAL" && seasonalFocus !== "AUTO"
+          ? seasonalFocus
+          : brainstormMode === "FREE" && freeTechnique !== "STANDARD"
+          ? freeTechnique
+          : undefined;
 
       const res = await fetch("/api/headlines/brainstorm", {
         method: "POST",
@@ -1000,7 +1064,7 @@ function Workspace({ clientId, companyName, projectPost }: {
           mode: brainstormMode,
           pillarId: selectedPillarId || undefined,
           editorialLineId: selectedLineId || undefined,
-          direction: brainstormDirection.trim() || undefined,
+          direction: brainstormMode === "FREE" ? undefined : brainstormDirection.trim() || undefined,
           count: 5,
           team: brainstormTeam,
           refineWithOpposingTeam,
@@ -1008,7 +1072,11 @@ function Workspace({ clientId, companyName, projectPost }: {
           offerName: activeOfferName,
           offerId: activeOfferId,
           audienceAngle: activeAngle,
-          angleFocus: angleFocusText.trim() || undefined,
+          angleFocus: isPillars ? angleFocusText.trim() || undefined : undefined,
+          customTopic,
+          sourceUrl: brainstormMode === "NEWS" ? newsUrl.trim() || undefined : undefined,
+          modeContext,
+          styleChoice,
         }),
       });
       const d = await res.json();
@@ -1685,7 +1753,6 @@ function Workspace({ clientId, companyName, projectPost }: {
           </div>
           <nav aria-label="Brainstorm" className="flex flex-wrap gap-2">
             {([
-              ["inbox", `Caixa de Entrada (${inboxIdeas.length})`],
               ["discover", "Descobrir"],
               ["bank", "Banco de ideias"],
               ["rejected", "Rejeitadas"],
@@ -1697,14 +1764,6 @@ function Workspace({ clientId, companyName, projectPost }: {
               </button>
             ))}
           </nav>
-          {brainstormView === "inbox" && (
-            <BrainstormInboxPanel
-              clientId={clientId}
-              inboxIdeas={inboxIdeas}
-              onRefresh={loadBrainstormData}
-              onLapidated={() => setBrainstormView("bank")}
-            />
-          )}
           {/* SEÇÃO 1: VISÃO DE PILARES E ASSUNTOS DO CLIENTE */}
           <section hidden={brainstormView !== "discover"} className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1737,7 +1796,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                     Defina os pilares estratégicos (ex: Educativo, Autoridade, Vendas, Bastidores) na Linha Editorial para guiar a produção de conteúdo.
                   </p>
                 </div>
-                <Link className={buttonPrimary} href="/prompt-creator?tab=EDITORIAL">
+                <Link className={buttonPrimary} href="/social/editorial">
                   Cadastrar Linha Editorial
                 </Link>
               </div>
@@ -1912,149 +1971,355 @@ function Workspace({ clientId, companyName, projectPost }: {
               ))}
             </div>
 
-            {/* SELEÇÃO DE PRODUTO/SERVIÇO & ÂNGULO DE ABORDAGEM */}
+            {/* CAMPOS ESPECÍFICOS POR MODO DE BRAINSTORM */}
             <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200/80 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* 1. Qual produto ou serviço vamos trabalhar? */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                    <Package className="w-3.5 h-3.5 text-emerald-600" />
-                    Qual produto ou serviço vamos trabalhar?
-                  </label>
-                  <select
-                    className={control}
-                    value={selectedOffer}
-                    onChange={(e) => setSelectedOffer(e.target.value)}
-                  >
-                    <option value="">Institucional / Marca (divulgação geral)</option>
-                    {catalogOffers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.type === "SERVICE" ? "Serviço" : "Produto"}: {item.name}
-                      </option>
-                    ))}
-                    <option value="custom">Outra oferta para esta rodada...</option>
-                  </select>
+              {brainstormMode === "PILLARS" && (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* 1. Qual produto ou serviço vamos trabalhar? */}
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5 text-emerald-600" />
+                        Qual produto ou serviço vamos trabalhar?
+                      </label>
+                      <select
+                        className={control}
+                        value={selectedOffer}
+                        onChange={(e) => setSelectedOffer(e.target.value)}
+                      >
+                        <option value="">Institucional / Marca (divulgação geral)</option>
+                        {catalogOffers.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.type === "SERVICE" ? "Serviço" : "Produto"}: {item.name}
+                          </option>
+                        ))}
+                        <option value="custom">Outra oferta para esta rodada...</option>
+                      </select>
 
-                  {selectedOffer === "custom" && (
+                      {selectedOffer === "custom" && (
+                        <input
+                          type="text"
+                          className={control + " mt-2"}
+                          placeholder="Nome do produto ou serviço para esta rodada..."
+                          value={customOfferName}
+                          onChange={(e) => setCustomOfferName(e.target.value)}
+                        />
+                      )}
+                      <p className="text-[11px] text-zinc-500">
+                        O que a marca {companyName} vende ao seu cliente final.
+                      </p>
+                    </div>
+
+                    {/* 2. Por qual ângulo você quer abordar esse assunto? */}
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                        <Target className="w-3.5 h-3.5 text-zinc-800" />
+                        Por qual ângulo você quer abordar esse assunto?
+                      </label>
+                      <select
+                        className={control}
+                        value={selectedAngleId}
+                        onChange={(e) => setSelectedAngleId(e.target.value as BrainstormAngleId)}
+                      >
+                        {BRAINSTORM_ANGLES.map((angle) => (
+                          <option key={angle.id} value={angle.id}>
+                            {angle.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-zinc-500">
+                        Define a psicologia e a alavanca de interesse que guia os temas gerados.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Pergunta adaptativa ao ângulo selecionado */}
+                  <div className="space-y-1 pt-1 border-t border-zinc-200/60">
+                    <label className="block text-xs font-semibold text-zinc-800">
+                      {BRAINSTORM_ANGLES.find((a) => a.id === selectedAngleId)?.questionPrompt || "Qual foco específico você quer trabalhar?"}
+                    </label>
                     <input
                       type="text"
-                      className={control + " mt-2"}
-                      placeholder="Nome do produto ou serviço para esta rodada..."
-                      value={customOfferName}
-                      onChange={(e) => setCustomOfferName(e.target.value)}
+                      className={control}
+                      placeholder="Ex: Não tenho tempo para treinar, dor ao sentar por muitas horas, resultado antes do verão..."
+                      value={angleFocusText}
+                      onChange={(e) => setAngleFocusText(e.target.value)}
                     />
-                  )}
-                  <p className="text-[11px] text-zinc-500">
-                    O que a marca {companyName} vende ao seu cliente final.
-                  </p>
-                </div>
+                  </div>
 
-                {/* 2. Por qual ângulo você quer abordar esse assunto? */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                    <Target className="w-3.5 h-3.5 text-zinc-800" />
-                    Por qual ângulo você quer abordar esse assunto?
-                  </label>
-                  <select
-                    className={control}
-                    value={selectedAngleId}
-                    onChange={(e) => setSelectedAngleId(e.target.value as BrainstormAngleId)}
-                  >
-                    {BRAINSTORM_ANGLES.map((angle) => (
-                      <option key={angle.id} value={angle.id}>
-                        {angle.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-zinc-500">
-                    Define a psicologia e a alavanca de interesse que guia os temas gerados.
-                  </p>
-                </div>
-              </div>
-
-              {/* Pergunta adaptativa ao ângulo selecionado */}
-              <div className="space-y-1 pt-1 border-t border-zinc-200/60">
-                <label className="block text-xs font-semibold text-zinc-800">
-                  {BRAINSTORM_ANGLES.find((a) => a.id === selectedAngleId)?.questionPrompt || "Qual foco específico você quer trabalhar?"}
-                </label>
-                <input
-                  type="text"
-                  className={control}
-                  placeholder="Ex: Não tenho tempo para treinar, dor ao sentar por muitas horas, resultado antes do verão..."
-                  value={angleFocusText}
-                  onChange={(e) => setAngleFocusText(e.target.value)}
-                />
-              </div>
-
-              {/* Botão Assistente de Foco */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleSuggestFocus}
-                  disabled={suggestingFocus}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 px-3 py-1.5 rounded-xl transition cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                  {suggestingFocus ? "Analisando estratégia e públicos..." : "Me ajude a escolher um foco"}
-                </button>
-                {focusSuggestions.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFocusSuggestions([])}
-                    className="text-xs text-zinc-400 hover:text-zinc-600 underline cursor-pointer"
-                  >
-                    Limpar sugestões
-                  </button>
-                )}
-              </div>
-
-              {/* Cards com 3 caminhos de foco sugeridos */}
-              {focusSuggestions.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
-                  {focusSuggestions.map((path) => (
+                  {/* Botão Assistente de Foco */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
-                      key={path.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedAngleId(path.angleId);
-                        setAngleFocusText(path.angleFocus);
-                        setBrainstormDirection(path.description);
-                      }}
-                      className="text-left p-3 rounded-xl bg-white border border-amber-200 hover:border-amber-400 hover:shadow-xs transition space-y-1 cursor-pointer group"
+                      onClick={handleSuggestFocus}
+                      disabled={suggestingFocus}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 px-3 py-1.5 rounded-xl transition cursor-pointer"
                     >
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-                        {BRAINSTORM_ANGLES.find((a) => a.id === path.angleId)?.label || "Ângulo"}
-                      </span>
-                      <p className="text-xs font-bold text-zinc-900 group-hover:text-amber-800 line-clamp-1">
-                        {path.title}
-                      </p>
-                      <p className="text-[11px] text-zinc-600 line-clamp-2 leading-relaxed">
-                        {path.description}
-                      </p>
-                      <span className="text-[10px] text-amber-600 font-semibold inline-block pt-1">
-                        Aplicar este foco →
-                      </span>
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                      {suggestingFocus ? "Analisando estratégia e públicos..." : "Me ajude a escolher um foco"}
                     </button>
-                  ))}
+                    {focusSuggestions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFocusSuggestions([])}
+                        className="text-xs text-zinc-400 hover:text-zinc-600 underline cursor-pointer"
+                      >
+                        Limpar sugestões
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Cards com 3 caminhos de foco sugeridos */}
+                  {focusSuggestions.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+                      {focusSuggestions.map((path) => (
+                        <button
+                          key={path.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAngleId(path.angleId);
+                            setAngleFocusText(path.angleFocus);
+                            setBrainstormDirection(path.description);
+                          }}
+                          className="text-left p-3 rounded-xl bg-white border border-amber-200 hover:border-amber-400 hover:shadow-xs transition space-y-1 cursor-pointer group"
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
+                            {BRAINSTORM_ANGLES.find((a) => a.id === path.angleId)?.label || "Ângulo"}
+                          </span>
+                          <p className="text-xs font-bold text-zinc-900 group-hover:text-amber-800 line-clamp-1">
+                            {path.title}
+                          </p>
+                          <p className="text-[11px] text-zinc-600 line-clamp-2 leading-relaxed">
+                            {path.description}
+                          </p>
+                          <span className="text-[10px] text-amber-600 font-semibold inline-block pt-1">
+                            Aplicar este foco →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {brainstormMode === "NEWS" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900">
+                      Qual notícia, assunto quente ou polêmica comentar? (Opcional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={1500}
+                      className={control}
+                      value={newsTopic}
+                      onChange={(e) => setNewsTopic(e.target.value)}
+                      placeholder="Ex: Aumento no preço de insumos, nova regra do mercado ou algo que saiu na mídia... Deixe vazio para a IA buscar notícias recentes do nicho."
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-800">
+                        Link da matéria ou post de referência (Opcional)
+                      </label>
+                      <input
+                        type="url"
+                        className={control}
+                        value={newsUrl}
+                        onChange={(e) => setNewsUrl(e.target.value)}
+                        placeholder="https://..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-800">
+                        Como conectar isso com o negócio? (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        className={control}
+                        value={newsConnection}
+                        onChange={(e) => setNewsConnection(e.target.value)}
+                        placeholder="Ex: Alertar sobre risco do barato, mostrar como evitar o erro..."
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {brainstormMode === "TRENDS" && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-zinc-900">
+                      Qual trend, áudio ou tema em alta adaptar? (Opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={1500}
+                      className={control}
+                      value={trendTopic}
+                      onChange={(e) => setTrendTopic(e.target.value)}
+                      placeholder="Ex: Trend 'expectativa vs realidade', tema viral no Reels... Ou deixe vazio p/ IA buscar."
+                    />
+                    <p className="text-[11px] text-zinc-500">
+                      Se deixar vazio, a IA cruza o que está em alta com o nicho do cliente.
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-zinc-900">
+                      Estilo / abordagem da trend
+                    </label>
+                    <select
+                      className={control}
+                      value={trendStyle}
+                      onChange={(e) => setTrendStyle(e.target.value)}
+                    >
+                      {TREND_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {brainstormMode === "SEASONAL" && (
+                <div className="space-y-3">
+                  {upcomingSeasonalDates.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-bold text-zinc-900">
+                        Próximas datas detectadas (clique para escolher ou digite outra abaixo):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {upcomingSeasonalDates.slice(0, 10).map((item) => {
+                          const isSelected = seasonalTopic.trim().toLowerCase() === item.title.trim().toLowerCase();
+                          const shortDate = item.date.slice(5, 10).split("-").reverse().join("/");
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => setSeasonalTopic(isSelected ? "" : item.title)}
+                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                isSelected
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-zinc-200 bg-white text-zinc-700 hover:border-emerald-300 hover:bg-emerald-50"
+                              }`}
+                            >
+                              {shortDate} · {item.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-zinc-900">
+                        Data comemorativa ou campanha sazonal (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={1500}
+                        className={control}
+                        value={seasonalTopic}
+                        onChange={(e) => setSeasonalTopic(e.target.value)}
+                        placeholder="Ex: Verão / reformas de fim de ano, Dia do Cliente, Black Friday..."
+                      />
+                      <p className="text-[11px] text-zinc-500">
+                        Se deixar vazio, a IA escolhe entre as próximas datas relevantes do calendário.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-zinc-900">
+                        Foco da campanha sazonal
+                      </label>
+                      <select
+                        className={control}
+                        value={seasonalFocus}
+                        onChange={(e) => setSeasonalFocus(e.target.value)}
+                      >
+                        {SEASONAL_FOCUS_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {brainstormMode === "FREE" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900">
+                      O que você quer que a IA crie? (Pedido livre da sua cabeça)
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={1500}
+                      className={control}
+                      value={freePrompt}
+                      onChange={(e) => setFreePrompt(e.target.value)}
+                      placeholder="Ex: Um cliente falou no WhatsApp que móveis planejados demoram meses e custam muito mais que loja pronta. Quero 5 ideias de posts quebrando isso e mostrando o valor do sob medida..."
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-800">
+                        Objetivo desse pedido (Opcional)
+                      </label>
+                      <select
+                        className={control}
+                        value={freeGoal}
+                        onChange={(e) => setFreeGoal(e.target.value)}
+                      >
+                        {FREE_GOAL_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-800">
+                        Estilo criativo (Opcional)
+                      </label>
+                      <select
+                        className={control}
+                        value={freeTechnique}
+                        onChange={(e) => setFreeTechnique(e.target.value)}
+                      >
+                        {FREE_TECHNIQUE_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
 
             <div className="grid gap-4 md:grid-cols-3">
               <div className="md:col-span-2 space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-700">
-                    Direcionamento Estratégico (Opcional):
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    className={control}
-                    value={brainstormDirection}
-                    onChange={(e) => handleDirectionChange(e.target.value)}
-                    placeholder="Ex: Foco em quebrar objeções sobre preço, dúvidas mais comuns de clientes novos, campanha de fim de ano, bastidores da equipe..."
-                  />
-                </div>
+                {brainstormMode !== "FREE" && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700">
+                      Direcionamento Estratégico (Opcional):
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      className={control}
+                      value={brainstormDirection}
+                      onChange={(e) => handleDirectionChange(e.target.value)}
+                      placeholder="Ex: Foco em quebrar objeções sobre preço, dúvidas mais comuns de clientes novos, campanha de fim de ano, bastidores da equipe..."
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-zinc-700 mb-1">
@@ -2332,6 +2597,14 @@ function Workspace({ clientId, companyName, projectPost }: {
 
               {/* FILTROS DO MURAL */}
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualModal(true)}
+                  className={button + " text-emerald-700 border-emerald-300 hover:bg-emerald-50"}
+                >
+                  <Plus size={14} />
+                  + Nova Ideia Manual
+                </button>
                 <select
                   value={filterTeam}
                   onChange={(e) => setFilterTeam(e.target.value as "ALL" | "A" | "B")}

@@ -299,7 +299,7 @@ describe("Brainstorm Service", () => {
     const result = await convertIdeaToHeadlines("idea-1", "user-1", { id: "planned-post", clientId: "client-123" });
 
     expect(result).toEqual({ ideaId: "idea-1", workspaceId: "workspace-1", contentId: "planned-post" });
-    expect(execute).toHaveBeenCalledWith(expect.stringContaining("SET central_idea"), ["planned-post", "Ideia do mês", null, "Reels", null, false, null, null, null]);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("SET central_idea"), ["planned-post", "Ideia do mês", null, "Reels", null, false, null, null, null, null, null]);
     expect(execute.mock.calls.some(([sql]) => sql.includes("INSERT INTO content_calendar_items"))).toBe(false);
   });
 
@@ -316,5 +316,99 @@ describe("Brainstorm Service", () => {
       .toMatchObject({ contentId: "post", ideaId: "idea" });
     expect(execute).toHaveBeenCalledWith(expect.stringContaining("status = 'SAVED_FOR_LATER'"), ["idea", "post"]);
     expect(execute.mock.calls.some(([sql]) => sql.includes("INSERT INTO"))).toBe(false);
+  });
+
+  it("gera ideias em modo FREE usando direcionamento_do_modo sem buscar RSS externo", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    try {
+      vi.mocked(query)
+        .mockResolvedValueOnce({ rows: [{ id: "p-1", name: "Educativo" }] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never);
+
+      const ideas = await generateBrainstormIdeas({
+        clientId: "client-123",
+        userId: "user-1",
+        mode: "FREE",
+        count: 1,
+        customTopic: "Cliente achou caro perto de loja pronta",
+        modeContext: "Quebrar objeção de compra",
+        styleChoice: "ANALOGY",
+      });
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(ideas).toHaveLength(1);
+      const userPayload = JSON.parse(vi.mocked(generateWithOpenRouter).mock.calls[0][0].messages[1].content);
+      expect(userPayload.modo).toBe("FREE");
+      expect(userPayload.direcionamento_do_modo).toMatchObject({
+        pedido_ou_tema_informado: "Cliente achou caro perto de loja pronta",
+        conexao_ou_objetivo: "Quebrar objeção de compra",
+        estilo_ou_abordagem: "ANALOGY",
+      });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("usa fonte manual informada no modo NEWS sem falhar no RSS e permite múltiplas ideias", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    try {
+      vi.mocked(query)
+        .mockResolvedValueOnce({ rows: [{ id: "search-manual", checked_sources: [] }] } as never)
+        .mockResolvedValueOnce({ rows: [] } as never);
+      for (let i = 0; i < 5; i += 1) {
+        vi.mocked(query).mockResolvedValueOnce({ rows: [] } as never);
+      }
+      vi.mocked(query).mockResolvedValueOnce({
+        rows: [{ id: "m1", is_new: true }, { id: "m2", is_new: true }],
+      } as never);
+
+      vi.mocked(generateWithOpenRouter)
+        .mockResolvedValueOnce({
+          text: JSON.stringify([{
+            title: "Ideia 1 da notícia", pillar_name: "", theme_name: "", angle: "Alerta",
+            format: "Reels", target_audience: "", pain_or_desire: "", goal: "", rationale: "", source_index: 0,
+          }, {
+            title: "Ideia 2 da mesma notícia", pillar_name: "", theme_name: "", angle: "Bastidor",
+            format: "Carrossel", target_audience: "", pain_or_desire: "", goal: "", rationale: "", source_index: 0,
+          }]),
+          model: "mock-model",
+        } as never)
+        .mockResolvedValueOnce({ text: "[]", model: "mock-model" } as never)
+        .mockResolvedValueOnce({ text: "[]", model: "mock-model" } as never)
+        .mockResolvedValueOnce({ text: "[]", model: "mock-model" } as never);
+
+      const execute = vi.fn()
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [{ id: "m1" }] }).mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [{ id: "m2" }] }).mockResolvedValueOnce({ rowCount: 1 });
+      vi.mocked(withTransaction).mockImplementationOnce((async (callback: (db: { query: typeof execute }) => Promise<unknown>) =>
+        callback({ query: execute })) as never);
+
+      const result = await searchBrainstormIdeas({
+        clientId: "client-123",
+        userId: "user-1",
+        mode: "NEWS",
+        count: 2,
+        team: "A",
+        refineWithOpposingTeam: false,
+        customTopic: "Alta no preço das chapas de MDF",
+        sourceUrl: "https://exemplo.com/noticia-mdf",
+        modeContext: "Educar sobre durabilidade",
+      });
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.newCount).toBe(2);
+      expect(execute).toHaveBeenCalledWith(expect.stringContaining("SET search_id"), [
+        "m1", "search-manual", "Alta no preço das chapas de MDF", "https://exemplo.com/noticia-mdf", expect.any(String),
+      ]);
+      expect(execute).toHaveBeenCalledWith(expect.stringContaining("SET search_id"), [
+        "m2", "search-manual", "Alta no preço das chapas de MDF", "https://exemplo.com/noticia-mdf", expect.any(String),
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });

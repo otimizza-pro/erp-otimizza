@@ -608,16 +608,16 @@ export default function ProjectWorkspacePage({
     <>
       <div className="p-6 max-w-7xl mx-auto space-y-6">
         {/* Top Breadcrumb & Status */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="space-y-3">
+          <div className="flex items-start gap-3">
             <Link
               href="/projects"
-              className="p-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+              className="mt-0.5 p-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <div>
-              <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
                 <span className="font-mono text-zinc-800 font-bold">{project.projectNumber}</span>
                 <span>•</span>
                 <span>{project.clientName || "Projeto Interno"}</span>
@@ -630,70 +630,112 @@ export default function ProjectWorkspacePage({
                   </>
                 )}
               </div>
-              <h1 className="text-2xl font-bold text-slate-900 mt-0.5">{project.name}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 leading-snug">
+                {project.name}
+              </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {project.status === "PAUSED" ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <ProjectActiveTimerHeaderPill
+                activeTimers={activeTimers}
+                onPause={handlePauseTimer}
+                onResume={handleResumeTimer}
+                onOpenStop={setStoppingTimer}
+                onOpenStart={() => setIsStartTimerModalOpen(true)}
+              />
+
+              <button
+                onClick={() => setIsTimeModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition-colors whitespace-nowrap"
+                title="Apontar horas retroativas manualmente"
+              >
+                <Clock className="w-3.5 h-3.5 text-slate-500" />
+                Lançar Manual
+              </button>
+              <button
+                onClick={() => setIsTaskModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-zinc-950 text-white rounded-lg text-xs font-semibold hover:bg-zinc-800 shadow-2xs transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Nova Tarefa
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <EditRecordAction
+                url={"/api/projects/" + project.id}
+                label="projeto"
+                data={{
+                  name: project.name,
+                  description: project.description,
+                  startDate: project.startDate,
+                  dueDate: project.dueDate,
+                  estimatedHours: project.estimatedHours,
+                  contractId: project.contractId || "",
+                }}
+                onOpen={loadAvailableContracts}
+                fields={[
+                  { key: "name", label: "Nome", required: true },
+                  { key: "description", label: "Descrição", type: "textarea" },
+                  {
+                    key: "contractId",
+                    label: "Contrato vinculado",
+                    type: "select",
+                    emptyLabel: loadingContracts ? "Carregando contratos..." : "Nenhum contrato vinculado",
+                    options: contracts.map((co) => ({
+                      value: co.id,
+                      label: `${co.contractNumber}${co.clientName ? ` — ${co.clientName}` : ""}`,
+                    })),
+                  },
+                  { key: "startDate", label: "Início", type: "date", required: true },
+                  { key: "dueDate", label: "Prazo", type: "date", required: true },
+                  { key: "estimatedHours", label: "Horas estimadas", type: "number", required: true },
+                ]}
+                onSaved={loadProject}
+              />
+
+              {project.status === "PAUSED" ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateProjectStatus("IN_PROGRESS")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 shadow-2xs transition-colors whitespace-nowrap"
+                  title="Retomar execução do projeto"
+                >
+                  <Play className="w-3.5 h-3.5 text-emerald-700" />
+                  Retomar Projeto
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateProjectStatus("PAUSED")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-amber-200 rounded-lg text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 shadow-2xs transition-colors whitespace-nowrap"
+                  title="Pausar projeto temporariamente"
+                >
+                  <Pause className="w-3.5 h-3.5 text-amber-700" />
+                  Pausar Projeto
+                </button>
+              )}
+
+              <ArchiveRecordAction
+                url={"/api/projects/" + project.id}
+                archived={!!project.archivedAt}
+                onChanged={loadProject}
+              />
+
               <button
                 type="button"
-                onClick={() => handleUpdateProjectStatus("IN_PROGRESS")}
-                className="inline-flex items-center gap-1.5 px-3 py-2 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 shadow-2xs transition-colors"
-                title="Retomar execução do projeto"
+                onClick={handleDeleteProject}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 rounded-lg text-xs font-bold text-rose-700 bg-rose-50/70 hover:bg-rose-100 hover:text-rose-800 shadow-2xs transition-colors whitespace-nowrap"
+                title="Excluir este projeto"
               >
-                <Play className="w-3.5 h-3.5 text-emerald-700" />
-                Retomar Projeto
+                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                Excluir
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleUpdateProjectStatus("PAUSED")}
-                className="inline-flex items-center gap-1.5 px-3 py-2 border border-amber-200 rounded-lg text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 shadow-2xs transition-colors"
-                title="Pausar projeto temporariamente"
-              >
-                <Pause className="w-3.5 h-3.5 text-amber-700" />
-                Pausar Projeto
-              </button>
-            )}
-
-            <ProjectActiveTimerHeaderPill
-              activeTimers={activeTimers}
-              onPause={handlePauseTimer}
-              onResume={handleResumeTimer}
-              onOpenStop={setStoppingTimer}
-              onOpenStart={() => setIsStartTimerModalOpen(true)}
-            />
-
-            <button
-              onClick={() => setIsTimeModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition-colors"
-              title="Apontar horas retroativas manualmente"
-            >
-              <Clock className="w-3.5 h-3.5 text-slate-500" />
-              Lançar Manual
-            </button>
-            <button
-              onClick={() => setIsTaskModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-zinc-950 text-white rounded-lg text-xs font-semibold hover:bg-zinc-800 shadow-2xs transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Nova Tarefa
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDeleteProject}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 rounded-lg text-xs font-bold text-rose-700 bg-rose-50/70 hover:bg-rose-100 hover:text-rose-800 shadow-2xs transition-colors"
-              title="Excluir este projeto"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-              Excluir
-            </button>
+            </div>
           </div>
         </div>
-
-        <div className="flex flex-wrap gap-2"><EditRecordAction url={"/api/projects/"+project.id} label="projeto" data={{name:project.name,description:project.description,startDate:project.startDate,dueDate:project.dueDate,estimatedHours:project.estimatedHours,contractId:project.contractId || ""}} onOpen={loadAvailableContracts} fields={[{key:"name",label:"Nome",required:true},{key:"description",label:"Descrição",type:"textarea"},{key:"contractId",label:"Contrato vinculado",type:"select",emptyLabel:loadingContracts ? "Carregando contratos..." : "Nenhum contrato vinculado",options:contracts.map((co) => ({ value: co.id, label: `${co.contractNumber}${co.clientName ? ` — ${co.clientName}` : ""}` }))},{key:"startDate",label:"Início",type:"date",required:true},{key:"dueDate",label:"Prazo",type:"date",required:true},{key:"estimatedHours",label:"Horas estimadas",type:"number",required:true}]} onSaved={loadProject}/><ArchiveRecordAction url={"/api/projects/"+project.id} archived={!!project.archivedAt} onChanged={loadProject}/></div>
         {project.clientId && (isEditorialTemplate(project.templateCode, project.templateName) || (project.projectType === "RECURRING" && project.hasEditorialPlan && !isOnboardingTemplate(project.templateCode))) && <ProjectSocialMediaPlan key={project.id} projectId={project.id}
           startDate={project.startDate} archived={Boolean(project.archivedAt)} />}
         {/* Resumo do Projeto (Header Banner) */}

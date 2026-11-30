@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdminUser } from "@/lib/auth/require-auth";
 import { loadAiClientContext } from "@/lib/ai/client-context";
 import { generateWithOpenRouter, strategyModel, GLOBAL_HUMANIZATION_RULES } from "@/lib/ai/openrouter";
+import { pickVisualMechanismsForFormat } from "@/modules/headlines/attention-mechanisms";
 import { query } from "@/lib/db/pool";
 
 export const dynamic = "force-dynamic";
@@ -106,6 +107,14 @@ Retorne um objeto JSON com:
 - artDirectionNotes: 2 a 3 diretrizes rápidas de diagramação, cores e posicionamento para o designer ou editor.
 - recommendedAspect: "9:16" (se Reels) ou "4:5" (se Feed/Carrossel/Anúncio).`;
 
+    const visualGuidelines = (context.identity.visual_guidelines || {}) as {
+      allowedStyles?: string[];
+      reelsCoverStyle?: string;
+      carouselStyle?: string;
+      allowAiImages?: boolean;
+    };
+    const visualMechanisms = pickVisualMechanismsForFormat(visualType, 2);
+
     const userPrompt = `
 DADOS DO CLIENTE E DO CONTEÚDO:
 Empresa: ${context.company.name}
@@ -113,6 +122,8 @@ Nicho: ${context.identity.market_niche || "Não informado"}
 Proposta de Valor: ${context.identity.value_proposition || "Não informado"}
 Arquétipo: ${context.identity.archetype || "Sábio / Especialista"}
 Tom de Voz: ${Array.isArray(context.identity.tone_of_voice) ? context.identity.tone_of_voice.join(", ") : "Profissional"}
+Diretrizes Visuais da Marca: Estilos permitidos: ${visualGuidelines.allowedStyles?.join(", ") || "Livre"} | Capa Reels: ${visualGuidelines.reelsCoverStyle || "Padrão"} | Carrossel: ${visualGuidelines.carouselStyle || "Padrão"}
+Mecanismos de Atenção Visual obrigatórios nesta peça: ${visualMechanisms.map((m) => `${m.name} (${m.description})`).join(" | ")}
 
 PEÇA EM CRIAÇÃO:
 Formato: ${data.format}
@@ -163,6 +174,8 @@ Gere o prompt visual ultra detalhado agora em JSON.`;
     return NextResponse.json({
       success: true,
       visualType,
+      allowAiImages: Boolean(visualGuidelines.allowAiImages),
+      visualMechanisms: visualMechanisms.map((m) => m.name),
       editVersion,
       ...parsed,
     });

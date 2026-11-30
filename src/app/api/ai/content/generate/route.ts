@@ -80,12 +80,14 @@ export async function POST(request: NextRequest) {
     if(body.contentId){
       const stored=await query(
         `SELECT c.headline_brief, c.editorial_brief, c.format_config, c.offer_name, c.selected_headline, c.selected_subheadline,
-                reference.source_title, reference.source_url, reference.source_date
+                reference.source_title, reference.source_url, reference.source_date,
+                reference.thesis_hook, reference.attention_capture, reference.attention_sustain
          FROM content_calendar_items c
          LEFT JOIN LATERAL (
-           SELECT i.source_title, i.source_url, i.source_date::text AS source_date
+           SELECT i.source_title, i.source_url, i.source_date::text AS source_date,
+                  i.thesis_hook, i.attention_capture, i.attention_sustain
            FROM content_brainstorm_ideas i
-           WHERE i.content_id IN (c.id, c.origin_content_id) AND i.client_id = c.client_id AND i.source_title IS NOT NULL
+           WHERE i.content_id IN (c.id, c.origin_content_id) AND i.client_id = c.client_id
            ORDER BY (i.content_id = c.id) DESC, i.updated_at DESC LIMIT 1
          ) reference ON true
          WHERE c.id=$1 AND c.client_id=$2 AND c.archived_at IS NULL`,
@@ -338,6 +340,11 @@ CTA: ${cta || "Iniciar conversa no WhatsApp"}`;
         const specLines = buildTechnicalFormatPromptLines(normalizeWriterFormat(format), effectiveFormatSpecs);
         if (specLines.length > 0) {
           userPrompt += `\n\nESPECIFICAÇÕES TÉCNICAS OBRIGATÓRIAS DO FORMATO:\n${specLines.join("\n")}`;
+        }
+        if (format === "REELS" || format === "CAROUSEL") {
+          const cap = String(storedHeadlineContext?.attention_capture || "Quebra de padrão");
+          const sus = String(storedHeadlineContext?.attention_sustain || "Inconclusão (Open Loop)");
+          userPrompt += `\n\nMECANISMOS DE ATENÇÃO (3 ETAPAS DE RETENÇÃO):\n1. CAPTURAR (0-3s / Capa): aplique "${cap}".\n2. DIRECIONAR (Desenvolvimento): especificidade e clareza visual.\n3. SUSTENTAR até o CTA: aplique "${sus}" de forma orgânica sem soar artificial.`;
         }
       }
     } else {

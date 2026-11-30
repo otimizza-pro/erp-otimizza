@@ -1,6 +1,13 @@
 import { query, withTransaction } from "@/lib/db/pool";
 import { loadAiClientContext } from "@/lib/ai/client-context";
 import { generateWithOpenRouter, strategyModel, parseAiJson, GLOBAL_HUMANIZATION_RULES } from "@/lib/ai/openrouter";
+import {
+  COMMUNICATION_ATTENTION_MECHANISMS,
+  computePriorityQuadrant,
+  type BrainstormOriginType,
+  type GenerationTechnique,
+} from "./attention-mechanisms";
+import type { CaptureProfile } from "@/modules/clients/editorial-angles-catalog";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import type { BrainstormMode } from "./brainstorm-modes";
@@ -38,8 +45,23 @@ export interface BrainstormIdea {
   source_title?: string | null;
   source_url?: string | null;
   source_date?: string | null;
-  status: "IDEA" | "SAVED_FOR_LATER" | "REJECTED" | "HEADLINES_IN_PROGRESS" | "HEADLINE_CHOSEN" | "IN_CREATION" | "DONE" | "ARCHIVED";
+  status: "INBOX" | "IDEA" | "SAVED_FOR_LATER" | "REJECTED" | "HEADLINES_IN_PROGRESS" | "HEADLINE_CHOSEN" | "IN_CREATION" | "DONE" | "ARCHIVED";
   rejection_reason?: string;
+  origin_type?: string | null;
+  idea_scope?: "POST" | "BIG_IDEA";
+  thesis_hook?: string | null;
+  raw_note?: string | null;
+  macro_topic_id?: string | null;
+  micro_topic_id?: string | null;
+  attention_capture?: string | null;
+  attention_sustain?: string | null;
+  qualification?: {
+    soWhatScore?: number;
+    specificityScore?: number;
+    connectsToOffer?: boolean;
+    priorityQuadrant?: string;
+    notes?: string;
+  } | null;
   team?: "A" | "B";
   model_name?: string | null;
   refinement_history?: BrainstormRefinementHistory | null;
@@ -96,10 +118,12 @@ export async function listPillarsAndLines(clientId: string): Promise<{
       [clientId]
     ),
     query(
-      `SELECT id, pillar_id, pillar_name, theme, objective, preferred_formats 
-       FROM client_editorial_lines 
-       WHERE client_id = $1 AND is_active = true AND archived_at IS NULL 
-       ORDER BY pillar_name ASC, theme ASC`,
+      `SELECT el.id, el.pillar_id, el.pillar_name, el.theme, el.objective, el.preferred_formats
+       FROM client_editorial_lines el
+       LEFT JOIN client_editorial_pillars p ON p.id = el.pillar_id
+       WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
+         AND (p.id IS NULL OR p.archived_at IS NULL)
+       ORDER BY el.pillar_name ASC, el.theme ASC`,
       [clientId]
     ),
   ]);
@@ -129,7 +153,7 @@ export async function listBrainstormIdeas(
     params.push(filters.status);
     conditions.push(`i.status = $${params.length}`);
   } else if (!filters?.includeRejected) {
-    conditions.push(`i.status != 'REJECTED'`);
+    conditions.push(`i.status NOT IN ('REJECTED', 'INBOX', 'ARCHIVED')`);
   }
 
   const sql = `
@@ -860,6 +884,7 @@ export async function convertIdeaToHeadlines(
       );
       if (linkedIdea.rowCount) throw new Error("Este post já tem uma ideia vinculada.");
       contentId = projectPost.id;
+      const ideaCentralText = (idea.thesis_hook && idea.thesis_hook.trim()) || idea.title;
       await db.query(
         `UPDATE content_calendar_items
          SET central_idea = $2,
@@ -873,11 +898,13 @@ export async function convertIdeaToHeadlines(
              offer_name = COALESCE(NULLIF($7, ''), offer_name),
              audience_angle = COALESCE(NULLIF($8, ''), audience_angle),
              required_material = COALESCE(NULLIF($9, ''), required_material),
+             macro_topic_id = COALESCE($10, macro_topic_id),
+             micro_topic_id = COALESCE($11, micro_topic_id),
              status = CASE WHEN status = 'PLANNED' AND NOT $6 THEN 'IN_CREATION' ELSE status END, updated_at = NOW()
          WHERE id = $1`,
         [
           contentId,
-          idea.title,
+          ideaCentralText,
           idea.editorial_line_id || null,
           effectiveCalendarFormat,
           idea.target_audience || null,
@@ -885,6 +912,8 @@ export async function convertIdeaToHeadlines(
           idea.offer_name || null,
           idea.audience_angle || null,
           idea.required_material || null,
+          idea.macro_topic_id || null,
+          idea.micro_topic_id || null,
         ],
       );
       if (linkOnly) {
@@ -1116,4 +1145,290 @@ export async function suggestFocus(clientId: string, offerName?: string): Promis
   ];
 
   return { paths };
+}
+
+/**
+ * Fast 15-second capture into the Brainstorm INBOX (Divergence stage).
+ */
+export async function captureInboxIdea(params: {
+  clientId: string;
+  userId: string;
+  title: string;
+  originType?: BrainstormOriginType;
+  ideaScope?: "POST" | "BIG_IDEA";
+  audienceQuestion?: string;
+  rawNote?: string;
+  sourceUrl?: string;
+  sourceTitle?: string;
+}): Promise<BrainstormIdea> {
+  const res = await query(
+    `INSERT INTO content_brainstorm_ideas (
+      client_id, created_by, title, origin_type, idea_scope,
+      audience_question, raw_note, source_url, source_title, status
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'INBOX')
+    RETURNING *`,
+    [
+      params.clientId,
+      params.userId,
+      params.title.trim(),
+      params.originType || "VOC_DUVIDA",
+      params.ideaScope || "POST",
+      params.audienceQuestion?.trim() || "",
+      params.rawNote?.trim() || null,
+      params.sourceUrl?.trim() || null,
+      params.sourceTitle?.trim() || null,
+    ],
+  );
+  return res.rows[0] as BrainstormIdea;
+}
+
+const lapidateOutputSchema = z.object({
+  thesis_hook: z.string().min(5).max(1000),
+  angle: z.string().min(3).max(500),
+  format: z.enum(["Carrossel", "Reels", "Post estático", "Stories"]).default("Carrossel"),
+  editorial_line_id: z.string().uuid().nullable().optional(),
+  macro_topic_id: z.string().uuid().nullable().optional(),
+  micro_topic_id: z.string().uuid().nullable().optional(),
+  attention_capture: z.string().min(2).max(80),
+  attention_sustain: z.string().min(2).max(80),
+  required_material: z.string().max(400).default(""),
+  soWhatScore: z.number().int().min(1).max(5).default(4),
+  specificityScore: z.number().int().min(1).max(5).default(4),
+  connectsToOffer: z.boolean().default(true),
+  qualificationNotes: z.string().max(500).default(""),
+});
+
+/**
+ * Refines a raw INBOX (or IDEA) card into a sharp Thesis + Hook, linked to the Editorial Line,
+ * Attention Mechanisms, and Impact x Effort qualification (Convergence stage).
+ */
+export async function lapidateIdea(clientId: string, ideaId: string): Promise<BrainstormIdea> {
+  const { rows: [existing] } = await query<BrainstormIdea>(
+    `SELECT * FROM content_brainstorm_ideas WHERE id = $1 AND client_id = $2`,
+    [ideaId, clientId],
+  );
+  if (!existing) throw new Error("Ideia não encontrada.");
+
+  const context = await loadAiClientContext(clientId);
+  const captureNames = COMMUNICATION_ATTENTION_MECHANISMS.filter((m) => m.stage === "CAPTURE").map((m) => m.name);
+  const sustainNames = COMMUNICATION_ATTENTION_MECHANISMS.filter((m) => m.stage === "SUSTAIN").map((m) => m.name);
+
+  const generated = await generateWithOpenRouter({
+    model: strategyModel(),
+    temperature: 0.5,
+    reasoningEffort: "low",
+    maxTokens: 4000,
+    messages: [
+      {
+        role: "system",
+        content: `Você é um copywriter sênior. Transforme a ideia bruta em uma TESE COM GANCHO que para o scroll, mantendo fidelidade ao negócio do cliente.
+${GLOBAL_HUMANIZATION_RULES}
+Regras:
+- Respeite capture_profile (se SEM_VIDEO, não escolha Reels gravado).
+- Escolha 1 mecanismo de captura entre: ${captureNames.join(", ")}.
+- Escolha 1 mecanismo de sustentação entre: ${sustainNames.join(", ")}.
+- Use apenas IDs existentes de editorialLines, macroTopics e microTopics do contexto (ou null).
+Retorne SOMENTE JSON: {"thesis_hook":"...","angle":"...","format":"Carrossel|Reels|Post estático|Stories","editorial_line_id":null,"macro_topic_id":null,"micro_topic_id":null,"attention_capture":"...","attention_sustain":"...","required_material":"...","soWhatScore":4,"specificityScore":4,"connectsToOffer":true,"qualificationNotes":"..."}.`,
+      },
+      {
+        role: "user",
+        content: `CONTEXTO: ${JSON.stringify({
+          company: context.company,
+          captureProfile: context.identity.capture_profile || null,
+          editorialLines: context.editorialLines.slice(0, 30).map((l) => ({ id: l.id, pillar: l.pillar_name, angle: l.theme })),
+          macroTopics: (context.macroTopics || []).map((m) => ({ id: m.id, name: m.name })),
+          microTopics: (context.microTopics || []).slice(0, 40).map((mi) => ({ id: mi.id, macro_id: mi.macro_topic_id, name: mi.name })),
+        })}
+IDEIA BRUTA: ${JSON.stringify({
+          title: existing.title,
+          origin_type: existing.origin_type,
+          audience_question: existing.audience_question,
+          raw_note: existing.raw_note,
+          source_url: existing.source_url,
+        })}`,
+      },
+    ],
+  });
+
+  const parsed = parseAiJson(generated.text, lapidateOutputSchema);
+  const priorityQuadrant = computePriorityQuadrant({
+    soWhatScore: parsed.soWhatScore,
+    specificityScore: parsed.specificityScore,
+    connectsToOffer: parsed.connectsToOffer,
+    format: parsed.format,
+    captureProfile: (context.identity.capture_profile as Partial<CaptureProfile>) || null,
+  });
+
+  const qualification = {
+    soWhatScore: parsed.soWhatScore,
+    specificityScore: parsed.specificityScore,
+    connectsToOffer: parsed.connectsToOffer,
+    priorityQuadrant,
+    notes: parsed.qualificationNotes,
+  };
+
+  const validLine = context.editorialLines.find((l) => l.id === parsed.editorial_line_id);
+  const validMacro = (context.macroTopics || []).find((m) => m.id === parsed.macro_topic_id);
+  const validMicro = (context.microTopics || []).find((mi) => mi.id === parsed.micro_topic_id);
+
+  const updated = await query(
+    `UPDATE content_brainstorm_ideas
+     SET thesis_hook = $3,
+         angle = $4,
+         format = $5,
+         editorial_line_id = COALESCE($6, editorial_line_id),
+         pillar_id = COALESCE($7, pillar_id),
+         pillar_name = COALESCE(NULLIF($8, ''), pillar_name),
+         theme_name = COALESCE(NULLIF($9, ''), theme_name),
+         macro_topic_id = COALESCE($10, macro_topic_id),
+         micro_topic_id = COALESCE($11, micro_topic_id),
+         attention_capture = $12,
+         attention_sustain = $13,
+         required_material = $14,
+         qualification = $15::jsonb,
+         refinement_type = 'LAPIDATE',
+         status = CASE WHEN status = 'INBOX' THEN 'IDEA' ELSE status END,
+         updated_at = NOW()
+     WHERE id = $1 AND client_id = $2
+     RETURNING *`,
+    [
+      ideaId,
+      clientId,
+      parsed.thesis_hook,
+      parsed.angle,
+      parsed.format,
+      validLine ? String(validLine.id) : null,
+      validLine?.pillar_id ? String(validLine.pillar_id) : null,
+      validLine?.pillar_name ? String(validLine.pillar_name) : "",
+      validLine?.theme ? String(validLine.theme) : "",
+      validMacro ? String(validMacro.id) : null,
+      validMicro ? String(validMicro.id) : null,
+      parsed.attention_capture,
+      parsed.attention_sustain,
+      parsed.required_material,
+      JSON.stringify(qualification),
+    ],
+  );
+
+  return updated.rows[0] as BrainstormIdea;
+}
+
+const techniqueListSchema = z.array(
+  z.object({
+    title: z.string().min(3).max(500),
+    thesis_hook: z.string().min(5).max(1000),
+    angle: z.string().min(3).max(500),
+    format: z.enum(["Carrossel", "Reels", "Post estático", "Stories"]).default("Carrossel"),
+    attention_capture: z.string().max(80).default("Quebra de padrão"),
+    attention_sustain: z.string().max(80).default("Inconclusão (Open Loop)"),
+    rationale: z.string().max(800).default(""),
+  }),
+).min(1).max(6);
+
+/**
+ * Generates ideas using copywriting techniques (REVERSE, ANALOGY, WHAT_IF_LADDER, SLICE_4, RECYCLE).
+ */
+export async function generateIdeasWithTechnique(params: {
+  clientId: string;
+  userId: string;
+  technique: GenerationTechnique;
+  seedText?: string;
+  parentIdeaId?: string;
+}): Promise<BrainstormIdea[]> {
+  const context = await loadAiClientContext(params.clientId);
+  let seedContext = params.seedText?.trim() || "";
+  let parentRound = 1;
+
+  if (params.parentIdeaId) {
+    const { rows: [parent] } = await query<BrainstormIdea>(
+      `SELECT * FROM content_brainstorm_ideas WHERE id = $1 AND client_id = $2`,
+      [params.parentIdeaId, params.clientId],
+    );
+    if (parent) {
+      seedContext = `${parent.thesis_hook || parent.title} — ${parent.angle || ""}`;
+      parentRound = Number(parent.round_number || 1);
+    }
+  }
+
+  let recycleEvidence = "";
+  if (params.technique === "RECYCLE") {
+    const winners = await query<{ title: string; format: string; impressions: number; clicks: number; leads: number }>(
+      `SELECT c.title, c.format,
+              COALESCE(SUM(m.impressions), 0)::int AS impressions,
+              COALESCE(SUM(m.clicks), 0)::int AS clicks,
+              COALESCE(SUM(m.leads), 0)::int AS leads
+       FROM content_calendar_items c
+       LEFT JOIN content_delivery_measurements m ON m.content_id = c.id
+       WHERE c.client_id = $1 AND c.status = 'PUBLISHED' AND c.archived_at IS NULL
+         AND c.scheduled_date >= (CURRENT_DATE - INTERVAL '180 days')
+       GROUP BY c.id, c.title, c.format
+       ORDER BY COALESCE(SUM(m.leads), 0) DESC, COALESCE(SUM(m.clicks), 0) DESC, c.scheduled_date DESC
+       LIMIT 5`,
+      [params.clientId],
+    );
+    recycleEvidence = winners.rows.length > 0
+      ? `POSTS PUBLICADOS ANTERIORES (não invente métricas ausentes): ${JSON.stringify(winners.rows)}`
+      : "Sem medições anteriores registradas; reembale o tema informado sem alegar métricas passadas.";
+  }
+
+  const techniqueInstructions: Record<GenerationTechnique, string> = {
+    STANDARD: "Gere 4 ideias com Tese + Gancho forte alinhadas à Linha Editorial.",
+    REVERSE: "BRAINSTORM REVERSO (INVERSÃO): pense em como garantir que o cliente erre feio ou perca resultado e inverta cada erro em 4 alertas/teses fortes.",
+    ANALOGY: "TRANSFERÊNCIA DE NICHO: adapte 4 analogias ou ganchos de outros setores (gastronomia, carros, esportes, finanças) para a realidade do cliente.",
+    WHAT_IF_LADDER: 'ESCADA DO "MAS E SE...": pegue a objeção ou tema informado e desdobre em 4 variações concretas ("e se doer?", "e se não funcionar?", "e se demorar?").',
+    SLICE_4: "FATIAMENTO (1 TESE -> 4 ÂNGULOS): transforme a tese/Big Idea informada em 4 posts distintos (1 alerta curto, 1 comparativo, 1 história/bastidor, 1 quebra de mito).",
+    RECYCLE: "RECICLAGEM: reembale a tese dos posts anteriores com novos ganchos, ângulos e formatos sem repetir o título original.",
+  };
+
+  const generated = await generateWithOpenRouter({
+    model: strategyModel(),
+    temperature: 0.7,
+    reasoningEffort: "low",
+    maxTokens: 6000,
+    messages: [
+      {
+        role: "system",
+        content: `Você é um copywriter sênior. ${techniqueInstructions[params.technique]}
+${GLOBAL_HUMANIZATION_RULES}
+Respeite capture_profile (se SEM_VIDEO, não sugira Reels).
+Retorne SOMENTE array JSON com 4 objetos: [{"title":"título curto","thesis_hook":"tese + gancho que para o scroll","angle":"abordagem","format":"Carrossel|Reels|Post estático|Stories","attention_capture":"mecanismo","attention_sustain":"mecanismo","rationale":"por que funciona"}].`,
+      },
+      {
+        role: "user",
+        content: `EMPRESA: ${JSON.stringify(context.company)} | CAPTAÇÃO: ${JSON.stringify(context.identity.capture_profile || {})}
+TEMA/SEMENTE: ${seedContext || "Principais serviços e dores do cliente"}
+${recycleEvidence}`,
+      },
+    ],
+  });
+
+  const items = parseAiJson(generated.text, techniqueListSchema);
+  const inserted: BrainstormIdea[] = [];
+  for (const item of items) {
+    const res = await query(
+      `INSERT INTO content_brainstorm_ideas (
+        client_id, created_by, title, thesis_hook, angle, format,
+        attention_capture, attention_sustain, rationale,
+        origin_type, parent_idea_id, round_number, refinement_type, status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'IDEA')
+      RETURNING *`,
+      [
+        params.clientId,
+        params.userId,
+        item.title,
+        item.thesis_hook,
+        item.angle,
+        item.format,
+        item.attention_capture,
+        item.attention_sustain,
+        item.rationale,
+        params.technique === "RECYCLE" ? "RECYCLE" : "AI_BATCH",
+        params.parentIdeaId || null,
+        params.parentIdeaId ? parentRound + 1 : 1,
+        params.technique,
+      ],
+    );
+    inserted.push(res.rows[0] as BrainstormIdea);
+  }
+  return inserted;
 }

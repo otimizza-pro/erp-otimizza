@@ -43,9 +43,10 @@ export async function GET(request: NextRequest) {
     const format = searchParams.get("format") || undefined;
     const status = searchParams.get("status") || undefined;
 
-    const [pillarsAndLines, ideas, rejectedIdeas, weeklyReview] = await Promise.all([
+    const [pillarsAndLines, ideas, inboxIdeas, rejectedIdeas, weeklyReview] = await Promise.all([
       brainstormService.listPillarsAndLines(validClientId),
       brainstormService.listBrainstormIdeas(validClientId, { pillarId, format, status }),
+      brainstormService.listBrainstormIdeas(validClientId, { status: "INBOX" }),
       brainstormService.listRejectedIdeas(validClientId),
       getWeeklyReview(validClientId),
     ]);
@@ -54,6 +55,7 @@ export async function GET(request: NextRequest) {
       pillars: pillarsAndLines.pillars,
       lines: pillarsAndLines.lines,
       ideas,
+      inboxIdeas,
       rejectedIdeas,
       weeklyReview,
     });
@@ -74,6 +76,47 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const action = body.action;
+
+    if (action === "CAPTURE_INBOX") {
+      const clientId = uuidSchema.parse(body.clientId);
+      if (!body.title || !String(body.title).trim()) {
+        return NextResponse.json({ error: "Informe o gancho ou ideia bruta." }, { status: 400 });
+      }
+      const idea = await brainstormService.captureInboxIdea({
+        clientId,
+        userId: user.id,
+        title: String(body.title),
+        originType: body.originType,
+        ideaScope: body.ideaScope === "BIG_IDEA" ? "BIG_IDEA" : "POST",
+        audienceQuestion: body.audienceQuestion,
+        rawNote: body.rawNote,
+        sourceUrl: body.sourceUrl,
+        sourceTitle: body.sourceTitle,
+      });
+      return NextResponse.json({ success: true, idea });
+    }
+
+    if (action === "LAPIDATE") {
+      const clientId = uuidSchema.parse(body.clientId);
+      const ideaId = uuidSchema.parse(body.ideaId);
+      const idea = await brainstormService.lapidateIdea(clientId, ideaId);
+      return NextResponse.json({ success: true, idea });
+    }
+
+    if (action === "TECHNIQUE_GENERATE") {
+      const clientId = uuidSchema.parse(body.clientId);
+      const technique = z
+        .enum(["STANDARD", "REVERSE", "ANALOGY", "WHAT_IF_LADDER", "SLICE_4", "RECYCLE"])
+        .parse(body.technique || "STANDARD");
+      const ideas = await brainstormService.generateIdeasWithTechnique({
+        clientId,
+        userId: user.id,
+        technique,
+        seedText: typeof body.seedText === "string" ? body.seedText : undefined,
+        parentIdeaId: body.parentIdeaId ? uuidSchema.parse(body.parentIdeaId) : undefined,
+      });
+      return NextResponse.json({ success: true, ideas });
+    }
 
     if (action === "REFRESH_WEEKLY_REVIEW") {
       const clientId = uuidSchema.parse(body.clientId);

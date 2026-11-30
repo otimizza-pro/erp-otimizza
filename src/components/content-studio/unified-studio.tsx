@@ -22,6 +22,7 @@ import {
   type FocusSuggestion,
 } from "@/modules/headlines/brainstorm-modes";
 import { suggestPostFits } from "@/modules/headlines/brainstorm-post-fit";
+import { BrainstormInboxPanel, type InboxIdeaItem } from "./brainstorm-inbox-panel";
 import { ProductionChecklist } from "@/components/content-studio/production-checklist";
 import { ContentDeliveryPanel } from "@/components/content-studio/content-delivery-panel";
 import type { Context, WorkspaceState, Run, Candidate, ModelSlot } from "@/modules/headlines/types";
@@ -529,7 +530,8 @@ function Workspace({ clientId, companyName, projectPost }: {
     }
   };
   const [brainstormMode, setBrainstormMode] = useState<BrainstormMode>("PILLARS");
-  const [brainstormView, setBrainstormView] = useState<"discover" | "bank" | "rejected">("discover");
+  const [brainstormView, setBrainstormView] = useState<"inbox" | "discover" | "bank" | "rejected">("discover");
+  const [inboxIdeas, setInboxIdeas] = useState<InboxIdeaItem[]>([]);
   const [brainstormFormat, setBrainstormFormat] = useState("Todos");
   const hydratedProjectPostKey = useRef("");
 
@@ -651,6 +653,7 @@ function Workspace({ clientId, companyName, projectPost }: {
       setPillars(d.pillars || []);
       setEditorialLines(d.lines || []);
       setSavedIdeas(d.ideas || []);
+      setInboxIdeas(d.inboxIdeas || []);
       setRejectedIdeas(d.rejectedIdeas || []);
       setWeeklyReview(d.weeklyReview || null);
 
@@ -1681,7 +1684,12 @@ function Workspace({ clientId, companyName, projectPost }: {
             )}
           </div>
           <nav aria-label="Brainstorm" className="flex flex-wrap gap-2">
-            {([["discover", "Descobrir"], ["bank", "Banco de ideias"], ["rejected", "Rejeitadas"]] as const).map(([value, label]) => (
+            {([
+              ["inbox", `Caixa de Entrada (${inboxIdeas.length})`],
+              ["discover", "Descobrir"],
+              ["bank", "Banco de ideias"],
+              ["rejected", "Rejeitadas"],
+            ] as const).map(([value, label]) => (
               <button key={value} type="button" aria-pressed={brainstormView === value}
                 className={brainstormView === value ? buttonPrimary : button}
                 onClick={() => { setBrainstormView(value); if (value === "rejected") setShowBlacklist(true); }}>
@@ -1689,6 +1697,14 @@ function Workspace({ clientId, companyName, projectPost }: {
               </button>
             ))}
           </nav>
+          {brainstormView === "inbox" && (
+            <BrainstormInboxPanel
+              clientId={clientId}
+              inboxIdeas={inboxIdeas}
+              onRefresh={loadBrainstormData}
+              onLapidated={() => setBrainstormView("bank")}
+            />
+          )}
           {/* SEÇÃO 1: VISÃO DE PILARES E ASSUNTOS DO CLIENTE */}
           <section hidden={brainstormView !== "discover"} className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">

@@ -22,6 +22,7 @@ export interface EditorialDirectionState {
   activeChannels: string[];
   visualGuidelines: {
     aesthetic: string;
+    allowedStyles: string[];
     reelsCoverStyle: string;
     carouselStyle: string;
     allowAiImages: boolean;
@@ -127,6 +128,7 @@ export const EMPTY_DIRECTION: EditorialDirectionState = {
   activeChannels: ["Instagram"],
   visualGuidelines: {
     aesthetic: "",
+    allowedStyles: [],
     reelsCoverStyle: "",
     carouselStyle: "",
     allowAiImages: false,
@@ -170,6 +172,11 @@ export function normalizeDirectionState(raw: Partial<EditorialDirectionState> | 
     activeChannels: Array.isArray(raw.activeChannels) && raw.activeChannels.length > 0 ? raw.activeChannels : ["Instagram"],
     visualGuidelines: {
       aesthetic: raw.visualGuidelines?.aesthetic || "",
+      allowedStyles: Array.isArray(raw.visualGuidelines?.allowedStyles) && raw.visualGuidelines.allowedStyles.length > 0
+        ? raw.visualGuidelines.allowedStyles
+        : raw.visualGuidelines?.aesthetic
+          ? [raw.visualGuidelines.aesthetic]
+          : [],
       reelsCoverStyle: raw.visualGuidelines?.reelsCoverStyle || "",
       carouselStyle: raw.visualGuidelines?.carouselStyle || "",
       allowAiImages: Boolean(raw.visualGuidelines?.allowAiImages),

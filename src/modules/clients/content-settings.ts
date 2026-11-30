@@ -38,6 +38,7 @@ export const toneSlidersSchema = z.object({
 
 export const visualGuidelinesSchema = z.object({
   aesthetic: z.string().trim().max(200).default(""),
+  allowedStyles: z.array(z.string().trim().min(1).max(120)).max(15).default([]),
   reelsCoverStyle: z.string().trim().max(300).default(""),
   carouselStyle: z.string().trim().max(300).default(""),
   allowAiImages: z.boolean().default(false),
@@ -89,6 +90,7 @@ export const editorialDirectionSchema = z.object({
   activeChannels: z.array(z.string().trim().min(1).max(80)).min(1).max(10).default(["Instagram"]),
   visualGuidelines: visualGuidelinesSchema.default({
     aesthetic: "",
+    allowedStyles: [],
     reelsCoverStyle: "",
     carouselStyle: "",
     allowAiImages: false,

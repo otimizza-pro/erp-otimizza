@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   Camera,
   Video,
   ShieldAlert,
   Sliders,
-  Sparkles,
   Plus,
   Trash2,
   ChevronDown,
@@ -15,6 +15,7 @@ import {
   Palette,
   Zap,
   Users,
+  X,
 } from "lucide-react";
 import {
   PHOTO_ASSET_OPTIONS,
@@ -50,10 +51,111 @@ const AESTHETIC_OPTIONS = [
   "Fotográfico Humano & Orgânico",
   "Dinâmico / Nativo de Rede Social",
   "Corporativo / Institucional",
+  "Bastidores / Cru sem filtro",
+  "Diagramas / Prints Comentados",
 ];
 
 function toggleItem(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+}
+
+function TagChipsInput({
+  label,
+  placeholder,
+  values,
+  tone = "neutral",
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  values: string[];
+  tone?: "neutral" | "danger";
+  onChange: (next: string[]) => void;
+}) {
+  const [input, setInput] = useState("");
+
+  const addTerms = (raw: string) => {
+    const incoming = raw
+      .split(/[,\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    const existingLower = new Set(values.map((v) => v.toLowerCase()));
+    const next = [...values];
+    for (const term of incoming) {
+      if (!existingLower.has(term.toLowerCase())) {
+        existingLower.add(term.toLowerCase());
+        next.push(term);
+      }
+    }
+    onChange(next);
+    setInput("");
+  };
+
+  const chipClass =
+    tone === "danger"
+      ? "border-rose-200 bg-rose-50 text-rose-800"
+      : "border-emerald-200 bg-emerald-50 text-emerald-800";
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-3.5 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-zinc-700">{label}</span>
+        <Link
+          href="/strategy"
+          className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-800"
+          title="Os mesmos termos são compartilhados com a tela de Estratégia"
+        >
+          Sincronizado com Estratégia (/strategy)
+        </Link>
+      </div>
+
+      {values.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {values.map((term) => (
+            <span
+              key={term}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${chipClass}`}
+            >
+              {term}
+              <button
+                type="button"
+                onClick={() => onChange(values.filter((v) => v !== term))}
+                className="opacity-70 hover:opacity-100"
+                aria-label={`Remover ${term}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              addTerms(input);
+            }
+          }}
+          placeholder={placeholder}
+          className="flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-emerald-500"
+        />
+        <button
+          type="button"
+          onClick={() => addTerms(input)}
+          className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+        >
+          <Plus className="h-3 w-3" />
+          Adicionar
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function EditorialDirectionPanel({
@@ -70,6 +172,7 @@ export function EditorialDirectionPanel({
   const [activeTab, setActiveTab] = useState<"direction" | "capture" | "visual_moment">("direction");
   const [newPersonName, setNewPersonName] = useState("");
   const [newPersonRole, setNewPersonRole] = useState("");
+  const [customChannelInput, setCustomChannelInput] = useState("");
 
   useEffect(() => {
     setDraft(value);
@@ -269,37 +372,20 @@ export function EditorialDirectionPanel({
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="text-xs font-semibold text-zinc-700">
-                  Termos Obrigatórios (um por linha ou vírgula)
-                  <textarea
-                    rows={3}
-                    value={draft.mandatoryTerms.join(", ")}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        mandatoryTerms: e.target.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean),
-                      })
-                    }
-                    placeholder="Ex.: RQE, avaliação personalizada"
-                    className="mt-1.5 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900"
-                  />
-                </label>
-
-                <label className="text-xs font-semibold text-zinc-700">
-                  Palavras Proibidas (validadas antes da aprovação)
-                  <textarea
-                    rows={3}
-                    value={draft.forbiddenWords.join(", ")}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        forbiddenWords: e.target.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean),
-                      })
-                    }
-                    placeholder="Ex.: garantido, milagre, barato, promoção"
-                    className="mt-1.5 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900"
-                  />
-                </label>
+                <TagChipsInput
+                  label="Termos Obrigatórios"
+                  placeholder="Digite e pressione Enter (ex.: RQE, avaliação)"
+                  values={draft.mandatoryTerms}
+                  tone="neutral"
+                  onChange={(next) => setDraft({ ...draft, mandatoryTerms: next })}
+                />
+                <TagChipsInput
+                  label="Palavras Proibidas (validadas antes da aprovação)"
+                  placeholder="Digite e pressione Enter (ex.: garantido, milagre)"
+                  values={draft.forbiddenWords}
+                  tone="danger"
+                  onChange={(next) => setDraft({ ...draft, forbiddenWords: next })}
+                />
               </div>
 
               <div className="space-y-2">
@@ -609,30 +695,93 @@ export function EditorialDirectionPanel({
           {activeTab === "visual_moment" && (
             <div className="space-y-4">
               {/* Canais Ativos */}
-              <div className="rounded-xl border border-zinc-200 p-4 space-y-2">
+              <div className="rounded-xl border border-zinc-200 p-4 space-y-3">
                 <h4 className="text-xs font-bold text-zinc-900">Canais Ativos do Cliente</h4>
-                <div className="flex flex-wrap gap-2">
-                  {[...publicationPlatforms, "Blog/Site"].map((ch) => {
-                    const selected = draft.activeChannels.includes(ch);
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        onClick={() => {
-                          const next = toggleItem(draft.activeChannels, ch);
-                          if (next.length > 0) setDraft({ ...draft, activeChannels: next });
-                        }}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${
-                          selected
-                            ? "border-emerald-600 bg-emerald-50 text-emerald-700"
-                            : "border-zinc-200 bg-white text-zinc-600"
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    );
-                  })}
-                </div>
+                {(() => {
+                  const presetChannels = [
+                    ...publicationPlatforms.filter((p) => p !== "Outra"),
+                    "Blog/Site",
+                  ];
+                  const customChannels = draft.activeChannels.filter(
+                    (ch) => !presetChannels.includes(ch) && ch !== "Outra",
+                  );
+                  const addCustomChannel = () => {
+                    const name = customChannelInput.trim();
+                    if (!name) return;
+                    if (!draft.activeChannels.some((c) => c.toLowerCase() === name.toLowerCase())) {
+                      setDraft({ ...draft, activeChannels: [...draft.activeChannels, name] });
+                    }
+                    setCustomChannelInput("");
+                  };
+                  return (
+                    <>
+                      <div className="flex flex-wrap gap-2">
+                        {presetChannels.map((ch) => {
+                          const selected = draft.activeChannels.includes(ch);
+                          return (
+                            <button
+                              key={ch}
+                              type="button"
+                              onClick={() => {
+                                const next = toggleItem(draft.activeChannels, ch);
+                                if (next.length > 0) setDraft({ ...draft, activeChannels: next });
+                              }}
+                              className={`rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${
+                                selected
+                                  ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                                  : "border-zinc-200 bg-white text-zinc-600"
+                              }`}
+                            >
+                              {ch}
+                            </button>
+                          );
+                        })}
+                        {customChannels.map((ch) => (
+                          <span
+                            key={ch}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700"
+                          >
+                            {ch}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = draft.activeChannels.filter((c) => c !== ch);
+                                if (next.length > 0) setDraft({ ...draft, activeChannels: next });
+                              }}
+                              className="opacity-70 hover:opacity-100"
+                              aria-label={`Remover canal ${ch}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={customChannelInput}
+                          onChange={(e) => setCustomChannelInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addCustomChannel();
+                            }
+                          }}
+                          placeholder="Outro canal (ex.: Pinterest, Threads, WhatsApp Canal)..."
+                          className="flex-1 min-w-[220px] rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-emerald-500 focus:bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={addCustomChannel}
+                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Adicionar outro canal
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Diretrizes Visuais */}
@@ -641,27 +790,43 @@ export function EditorialDirectionPanel({
                   <Palette className="h-4 w-4 text-emerald-600" />
                   <h4 className="text-xs font-bold text-zinc-900">Diretrizes Visuais do Feed</h4>
                 </div>
-                <div className="grid gap-3 md:grid-cols-3">
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-zinc-700">
+                    Estilos Visuais Permitidos (marque 2 ou 3 para alternar sem deixar o feed repetitivo)
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {AESTHETIC_OPTIONS.map((style) => {
+                      const selected = draft.visualGuidelines.allowedStyles.includes(style);
+                      return (
+                        <button
+                          key={style}
+                          type="button"
+                          onClick={() => {
+                            const next = toggleItem(draft.visualGuidelines.allowedStyles, style);
+                            setDraft({
+                              ...draft,
+                              visualGuidelines: {
+                                ...draft.visualGuidelines,
+                                allowedStyles: next,
+                                aesthetic: next[0] || "",
+                              },
+                            });
+                          }}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${
+                            selected
+                              ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                              : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                          }`}
+                        >
+                          {style}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
                   <label className="text-xs font-semibold text-zinc-700">
-                    Estética Predominante
-                    <select
-                      value={draft.visualGuidelines.aesthetic}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          visualGuidelines: { ...draft.visualGuidelines, aesthetic: e.target.value },
-                        })
-                      }
-                      className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
-                    >
-                      <option value="">Selecione...</option>
-                      {AESTHETIC_OPTIONS.map((a) => (
-                        <option key={a} value={a}>{a}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-xs font-semibold text-zinc-700">
-                    Padrão de Capa de Reels
+                    Padrão / Repertório de Capa de Reels
                     <input
                       value={draft.visualGuidelines.reelsCoverStyle}
                       onChange={(e) =>
@@ -670,12 +835,12 @@ export function EditorialDirectionPanel({
                           visualGuidelines: { ...draft.visualGuidelines, reelsCoverStyle: e.target.value },
                         })
                       }
-                      placeholder="Ex.: Foto real + título curto centralizado"
+                      placeholder="Ex.: Alternar foto real com título curto e capa tipográfica"
                       className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
                     />
                   </label>
                   <label className="text-xs font-semibold text-zinc-700">
-                    Estilo de Carrossel
+                    Repertório de Carrossel
                     <input
                       value={draft.visualGuidelines.carouselStyle}
                       onChange={(e) =>
@@ -684,7 +849,7 @@ export function EditorialDirectionPanel({
                           visualGuidelines: { ...draft.visualGuidelines, carouselStyle: e.target.value },
                         })
                       }
-                      placeholder="Ex.: Fundo claro, destaque em verde"
+                      placeholder="Ex.: Alternar fundo claro editorial com fundo escuro de destaque"
                       className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
                     />
                   </label>

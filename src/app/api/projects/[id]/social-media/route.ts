@@ -42,6 +42,7 @@ const inputSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("ADD_POST"),
     month: projectMonthSchema,
+    format: z.enum(["Carrossel", "Reels", "Post estático", "Stories"]).optional(),
   }),
 ]);
 const scheduleSql = `SELECT posts_per_month AS "postsPerMonth", weekdays, format_counts AS "formatCounts"
@@ -346,17 +347,21 @@ export async function POST(request: Request, { params }: RouteContext) {
         );
         const nextNum = Number(maxRes.rows[0]?.nextNum || 1);
         const [yr, mo] = data.month.split("-").map(Number);
+        const fmt = data.format || "Carrossel";
+        const postTag = fmt === "Stories" ? "Stories (Extra)" : fmt;
+        const defaultDate = `${yr}-${String(mo).padStart(2, "0")}-01`;
         const defaultTitle = buildProjectPostTitle({
           postNumber: nextNum,
           clientName: project.company,
-          format: "Carrossel",
+          format: fmt,
+          scheduledDate: defaultDate,
+          pillarName: fmt === "Stories" ? "Stories Extra" : null,
         });
-        const defaultDate = `${yr}-${String(mo).padStart(2, "0")}-01`;
         await db.query(
           `INSERT INTO content_calendar_items
              (project_id, project_month, project_post_number, client_id, scheduled_date, title, central_idea, format, post_tag, status, content_type)
-           VALUES ($1, $2, $3, $4, $5, $6, '', 'Carrossel', 'Carrossel', 'PLANNED', 'SOCIAL_MEDIA')`,
-          [id, monthDate, nextNum, project.clientId, defaultDate, defaultTitle],
+           VALUES ($1, $2, $3, $4, $5, $6, '', $7, $8, 'PLANNED', 'SOCIAL_MEDIA')`,
+          [id, monthDate, nextNum, project.clientId, defaultDate, defaultTitle, fmt, postTag],
         );
         return;
       }

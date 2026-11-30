@@ -766,6 +766,27 @@ function Workspace({ clientId, companyName, projectPost }: {
     }
   }, [projectPost, catalogOffers]);
 
+  const syncBrainstormChoicesToProjectPost = async (patch: {
+    editorialLineId?: string | null;
+    macroTopicId?: string | null;
+    microTopicId?: string | null;
+  }) => {
+    if (!projectPost) return;
+    try {
+      await fetch(`/api/projects/${projectPost.projectId}/social-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_POST",
+          postId: projectPost.id,
+          ...patch,
+        }),
+      });
+    } catch {
+      // Não bloqueia o Brainstorm se a sincronização em segundo plano falhar
+    }
+  };
+
   const refreshNewsAndTrends = async () => {
     setRefreshingDiscovery(true);
     try {
@@ -1969,6 +1990,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                       setSelectedLineId(nextLine);
                       const matched = editorialLines.find((l) => l.id === nextLine);
                       if (matched?.pillar_id) setSelectedPillarId(matched.pillar_id);
+                      void syncBrainstormChoicesToProjectPost({ editorialLineId: nextLine || null });
                     }}
                   >
                     <option value="">Qualquer ângulo ativo</option>
@@ -1990,10 +2012,18 @@ function Workspace({ clientId, companyName, projectPost }: {
                     onChange={(e) => {
                       const nextMacro = e.target.value;
                       setSelectedMacroId(nextMacro);
+                      let nextMicro = selectedMicroId;
                       if (selectedMicroId) {
                         const valid = microTopics.some((mi) => mi.id === selectedMicroId && mi.macro_topic_id === nextMacro);
-                        if (!valid) setSelectedMicroId("");
+                        if (!valid) {
+                          nextMicro = "";
+                          setSelectedMicroId("");
+                        }
                       }
+                      void syncBrainstormChoicesToProjectPost({
+                        macroTopicId: nextMacro || null,
+                        microTopicId: nextMicro || null,
+                      });
                     }}
                   >
                     <option value="">Qualquer assunto macro ({macroTopics.length})</option>
@@ -2015,6 +2045,10 @@ function Workspace({ clientId, companyName, projectPost }: {
                       setSelectedMicroId(nextMicro);
                       const matched = microTopics.find((mi) => mi.id === nextMicro);
                       if (matched?.macro_topic_id) setSelectedMacroId(matched.macro_topic_id);
+                      void syncBrainstormChoicesToProjectPost({
+                        macroTopicId: matched?.macro_topic_id || selectedMacroId || null,
+                        microTopicId: nextMicro || null,
+                      });
                     }}
                   >
                     <option value="">Qualquer assunto micro</option>

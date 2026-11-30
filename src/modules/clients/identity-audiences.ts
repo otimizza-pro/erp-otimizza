@@ -76,8 +76,8 @@ export async function addIdentityAudiences(db: PoolClient, clientId: string, val
     // Inserir novo público apenas se não existir
     await db.query(
       `INSERT INTO client_audiences(client_id, name, description)
-       SELECT $1, $2, $3 WHERE NOT EXISTS (
-         SELECT 1 FROM client_audiences WHERE client_id = $1 AND lower(btrim(name)) = lower($2)
+       SELECT $1::uuid, $2::text, $3::text WHERE NOT EXISTS (
+         SELECT 1 FROM client_audiences WHERE client_id = $1::uuid AND lower(btrim(name)) = lower($2::text)
        )`,
       [clientId, name, description]
     );

@@ -106,11 +106,11 @@ function buildDesiredFormatQueue(
   formatCounts?: Partial<SocialFormatCounts> | null,
 ): string[] {
   if (!formatCounts || editableCount <= 0) return [];
+  // Stories são extras à parte do feed e não consomem vagas da grade de feed.
   const targets: Record<string, number> = {
     Reels: Math.max(0, Number(formatCounts.reels || 0)),
     "Post estático": Math.max(0, Number(formatCounts.staticPost || 0)),
     Carrossel: Math.max(0, Number(formatCounts.carousel || 0)),
-    Stories: Math.max(0, Number(formatCounts.stories || 0)),
   };
   const totalRequested = Object.values(targets).reduce((a, b) => a + b, 0);
   if (totalRequested <= 0) return [];
@@ -121,9 +121,9 @@ function buildDesiredFormatQueue(
     if (norm && targets[norm] > 0) targets[norm] -= 1;
   }
 
-  // Intercalate formats evenly across the month instead of clumping
+  // Intercalate feed formats evenly across the month instead of clumping
   const queue: string[] = [];
-  const order = ["Reels", "Carrossel", "Post estático", "Stories"] as const;
+  const order = ["Reels", "Carrossel", "Post estático"] as const;
   while (queue.length < editableCount) {
     let addedAny = false;
     for (const fmt of order) {
@@ -430,6 +430,47 @@ export async function ensureClientEditorialBaselineAndOrganizeMonth(
         ],
       );
     }
+  } else {
+    const activeLinesCount = await db.query<{ total: number }>(
+      `SELECT count(*)::int AS total FROM client_editorial_lines WHERE client_id = $1 AND is_active = true AND archived_at IS NULL`,
+      [params.clientId],
+    );
+    if ((activeLinesCount.rows[0]?.total ?? 0) === 0) {
+      const existingPillarRows = (
+        await db.query<{ id: string; name: string; function_role: string | null }>(
+          `SELECT id, name, function_role FROM client_editorial_pillars WHERE client_id = $1 AND archived_at IS NULL`,
+          [params.clientId],
+        )
+      ).rows;
+      const starterAngles = getRecommendedStarterAngles(captureProfile, businessSector);
+      for (const angle of starterAngles) {
+        const pillar =
+          existingPillarRows.find((p) => p.function_role === angle.pillarRole) ||
+          existingPillarRows.find((p) =>
+            p.name.trim().toLowerCase() ===
+            (DEFAULT_EDITORIAL_PILLARS.find((t) => t.functionRole === angle.pillarRole)?.name || "").toLowerCase(),
+          );
+        if (!pillar) continue;
+        const formats = getCompatibleFormatsForClient(angle.recommendedFormats, captureProfile);
+        await db.query(
+          `INSERT INTO client_editorial_lines(
+             client_id, pillar_id, pillar_name, theme, objective, preferred_formats, frequency_per_month,
+             notes, catalog_angle_key, journey_stage, is_active
+           ) VALUES($1,$2,$3,$4,$5,$6,'Média',$7,$8,$9,true)`,
+          [
+            params.clientId,
+            pillar.id,
+            pillar.name,
+            angle.name,
+            angle.description,
+            formats,
+            `Gancho exemplo: ${angle.exampleHook}`,
+            angle.key,
+            angle.journeyStage,
+          ],
+        );
+      }
+    }
   }
 
   const [postsRes, pillarsRes, linesRes, offersRes, macroRes, microRes, prevCountsRes, planRes] = await Promise.all([
@@ -449,6 +490,7 @@ export async function ensureClientEditorialBaselineAndOrganizeMonth(
               editorial_line_id AS "editorialLineId", macro_topic_id AS "macroTopicId"
        FROM content_calendar_items
        WHERE project_id = $1 AND project_month = $2 AND archived_at IS NULL
+         AND COALESCE(format, '') <> 'Stories'
        ORDER BY project_post_number, scheduled_date`,
       [params.projectId, monthDate],
     ),
@@ -578,5 +620,67 @@ export async function ensureClientEditorialBaselineAndOrganizeMonth(
         dynamicTitle,
       ],
     );
+  }
+
+  // Stories extras (à parte da grade de feed, distribuídos em qualquer dia do mês)
+  const extraStoriesCount = Math.max(0, Number(effectiveFormatCounts?.stories || 0));
+  if (extraStoriesCount > 0) {
+    const existingStoriesRes = await db.query<{ total: number }>(
+      `SELECT count(*)::int AS total
+       FROM content_calendar_items
+       WHERE project_id = $1 AND project_month = $2 AND archived_at IS NULL AND format = 'Stories'`,
+      [params.projectId, monthDate],
+    );
+    const currentStories = existingStoriesRes.rows[0]?.total ?? 0;
+    const missingStories = Math.max(0, extraStoriesCount - currentStories);
+    if (missingStories > 0) {
+      const [yr, mo] = params.month.split("-").map(Number);
+      const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+      const maxNumRes = await db.query<{ maxNum: number }>(
+        `SELECT COALESCE(MAX(project_post_number), 0)::int AS "maxNum"
+         FROM content_calendar_items
+         WHERE project_id = $1 AND project_month = $2`,
+        [params.projectId, monthDate],
+      );
+      let nextNum = Number(maxNumRes.rows[0]?.maxNum || 0) + 1;
+      for (let i = 0; i < missingStories; i++) {
+        const day = missingStories === 1
+          ? Math.min(lastDay, 15)
+          : Math.max(1, Math.min(lastDay, Math.round(1 + (i * (lastDay - 1)) / (missingStories - 1))));
+        const dateStr = `${params.month}-${String(day).padStart(2, "0")}`;
+        const line = linesRes.rows.length > 0 ? linesRes.rows[i % linesRes.rows.length] : undefined;
+        const macro = macroRes.rows.length > 0 ? macroRes.rows[i % macroRes.rows.length] : undefined;
+        const microPool = macro ? microRes.rows.filter((mi) => mi.macroTopicId === macro.id) : [];
+        const micro = microPool.length > 0 ? microPool[i % microPool.length] : undefined;
+        const offer = offersRes.rows.length > 0 ? offersRes.rows[i % offersRes.rows.length].name : "Institucional / Marca";
+        const storyTitle = buildProjectPostTitle({
+          postNumber: nextNum,
+          clientName: params.companyName,
+          format: "Stories",
+          scheduledDate: dateStr,
+          pillarName: line ? `${line.pillarName} (Stories Extra)` : "Stories Extra",
+          macroTopicName: macro?.name ?? null,
+          microTopicName: micro?.name ?? null,
+        });
+        await db.query(
+          `INSERT INTO content_calendar_items
+             (project_id, project_month, project_post_number, client_id, scheduled_date, title, central_idea,
+              format, post_tag, editorial_line_id, macro_topic_id, micro_topic_id, offer_name, status, content_type)
+           VALUES ($1, $2, $3, $4, $5, $6, '', 'Stories', 'Stories (Extra)', $7, $8, $9, $10, 'PLANNED', 'SOCIAL_MEDIA')`,
+          [
+            params.projectId,
+            monthDate,
+            nextNum++,
+            params.clientId,
+            dateStr,
+            storyTitle,
+            line?.id ?? null,
+            macro?.id ?? null,
+            micro?.id ?? null,
+            offer,
+          ],
+        );
+      }
+    }
   }
 }

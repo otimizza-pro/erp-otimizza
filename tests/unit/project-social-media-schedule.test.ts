@@ -85,7 +85,7 @@ describe("Planejamento mensal de social media", () => {
         { id: "l1", pillarId: "pil1", pillarName: "Atração", theme: "Mito vs. Verdade", preferredFormats: ["Carrossel", "Reels"] },
       ],
       offers: [{ name: "Cozinhas" }],
-      formatCounts: { reels: 2, staticPost: 1, carousel: 1, stories: 0 },
+      formatCounts: { reels: 2, staticPost: 1, carousel: 1, stories: 5 },
     });
 
     const formatCountMap = assignments.reduce<Record<string, number>>((acc, a) => {
@@ -95,6 +95,7 @@ describe("Planejamento mensal de social media", () => {
     expect(formatCountMap["Reels"]).toBe(2);
     expect(formatCountMap["Post estático"]).toBe(1);
     expect(formatCountMap["Carrossel"]).toBe(1);
+    expect(formatCountMap["Stories"]).toBeUndefined();
   });
 
   it("distribui pilares, ofertas e formatos variados na organização automática", () => {

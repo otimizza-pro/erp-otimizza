@@ -20,7 +20,7 @@ export async function POST(request:NextRequest){
    temperature:STRATEGY_TEMPERATURE,
    reasoningEffort:"low", maxTokens:27000,
    messages:[
-     {role:"system",content:'Você é um estrategista de conteúdo sênior. Mantenha raciocínio lógico rigoroso, estruturação estritamente fiel ao briefing e zero alucinação. Crie quatro pilares editoriais específicos ao cliente, em português do Brasil. Não invente provas ou resultados. No campo notes do pilar prioritário, inclua o bloco sintetizado [DNA_DA_CAMPANHA] (Público-alvo, Dor Principal, Desejo Principal, Mecanismo Único, 3 Objeções e Tom de Voz). Retorne somente um array JSON com exatamente quatro objetos: {"pillar_name":"nome curto","theme":"tema até 255 caracteres","objective":"objetivo","preferred_formats":["REELS","CAROUSEL"],"frequency_per_month":4,"notes":"orientações"}.'},
+     {role:"system",content:'Você é um estrategista de conteúdo sênior. Mantenha raciocínio lógico rigoroso, estruturação estritamente fiel ao briefing e zero alucinação. Crie quatro ângulos de abordagem distribuídos nos pilares do cliente (ou nos pilares de função: Atração, Educação e Autoridade, Conexão e Marca, Conversão e Oferta), em português do Brasil. Não invente provas ou resultados. Respeite o capture_profile e regulatory_restrictions. Formatos permitidos: "Reels", "Carrossel", "Post estático", "Stories". Retorne somente um array JSON com exatamente quatro objetos: {"pillar_name":"nome do pilar","theme":"ângulo de abordagem até 255 caracteres","objective":"objetivo","preferred_formats":["Reels","Carrossel"],"frequency_per_month":"Média","notes":"gancho exemplo ou orientação"}.'},
      {role:"user",content:clientContextPrompt(context)}
    ]
  });

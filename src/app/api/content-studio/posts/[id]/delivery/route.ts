@@ -4,6 +4,7 @@ import { query, withTransaction } from "@/lib/db/pool";
 import { deliveryAction, reviewMaterials, publicationReady, type DeliveryState, type Measurement, type Publication, type Review } from "@/modules/clients/content-delivery";
 import { productionChecklistTemplate } from "@/modules/clients/production-checklist";
 import { NotificationService } from "@/modules/notifications/service";
+import { findForbiddenWordsInText } from "@/modules/clients/editorial-guardrails";
 
 type Context = { params: Promise<{ id: string }> };
 const scope = z.object({ id: z.uuid(), clientId: z.uuid() });
@@ -13,7 +14,7 @@ const localDay = (date: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "A
 
 async function readDelivery(db: typeof query, id: string, clientId: string, piece: Record<string, unknown>): Promise<DeliveryState> {
   const root = typeof piece.origin_content_id === "string" ? piece.origin_content_id : id;
-  const [reviews, publications, metrics, related] = await Promise.all([
+  const [reviews, publications, metrics, related, identityRes] = await Promise.all([
     db<Review>("SELECT * FROM content_material_reviews WHERE content_id=$1 ORDER BY version DESC, submitted_at DESC", [id]),
     db<Publication>("SELECT * FROM content_publications WHERE content_id=$1", [id]),
     db<Measurement>(
@@ -24,8 +25,18 @@ async function readDelivery(db: typeof query, id: string, clientId: string, piec
       `SELECT id,title,format FROM content_calendar_items WHERE client_id=$1 AND archived_at IS NULL
        AND (id=$2 OR origin_content_id=$2) AND id<>$3 ORDER BY created_at DESC`, [clientId, root, id],
     ),
+    db<{ regulatory_restrictions: string | null; forbidden_words: string[] | null }>(
+      `SELECT regulatory_restrictions, forbidden_words FROM client_identities WHERE client_id=$1 LIMIT 1`,
+      [clientId],
+    ),
   ]);
   const materials = reviewMaterials(piece, reviews.rows);
+  const idRow = identityRes.rows[0];
+  const forbiddenWords = Array.isArray(idRow?.forbidden_words) ? idRow.forbidden_words : [];
+  const forbiddenMatches = materials.flatMap(item => {
+    const terms = findForbiddenWordsInText(`${item.snapshot.text} ${item.snapshot.subtitle || ""}`, forbiddenWords);
+    return terms.length > 0 ? [{ material: item.key, terms }] : [];
+  });
   return {
     materials, reviews: reviews.rows, publication: publications.rows[0] || null, measurements: metrics.rows,
     totals: metrics.rows.reduce((total, row) => ({
@@ -35,6 +46,10 @@ async function readDelivery(db: typeof query, id: string, clientId: string, piec
     ready: publicationReady(materials),
     origin: related.rows.find(row => row.id === root) || null,
     derivatives: related.rows.filter(row => row.id !== root),
+    guardrails: {
+      regulatoryRestrictions: idRow?.regulatory_restrictions?.trim() || undefined,
+      forbiddenMatches,
+    },
   };
 }
 

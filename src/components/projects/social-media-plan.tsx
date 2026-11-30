@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useMemo } from "react";
 import { nextProjectMonth, type SocialMediaSchedule } from "@/modules/projects/social-media-schedule";
 import { FUNNEL_STAGES, JOURNEY_STAGES } from "@/modules/clients/content-brief";
+import { calculateHamiltonQuotas } from "@/modules/clients/editorial-guardrails";
 import {
   CAROUSEL_DENSITY_OPTIONS,
   CAROUSEL_SLIDE_COUNTS,
@@ -35,6 +36,7 @@ import {
   Wand2,
   ArrowUpRight,
   Plus,
+  ShieldAlert,
 } from "lucide-react";
 
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -424,6 +426,16 @@ type ProjectPost = {
   editorialBrief?: Record<string, unknown> | null;
   formatConfig?: Record<string, unknown> | null;
   projectPostNumber?: number | null;
+  macroTopicId?: string | null;
+  microTopicId?: string | null;
+  hookType?: "SEASONAL" | "NEWS" | "TREND" | "CAMPAIGN" | null;
+  hookLabel?: string | null;
+};
+type PillarBalanceOption = {
+  id: string;
+  name: string;
+  weightPercent: number;
+  defaultCta?: string | null;
 };
 type EditorialLineOption = {
   id: string;
@@ -432,6 +444,19 @@ type EditorialLineOption = {
   theme: string;
   objective?: string | null;
   preferredFormats?: string[];
+  isFixedSeries?: boolean;
+  seriesName?: string | null;
+};
+type MacroTopicOption = {
+  id: string;
+  name: string;
+  catalogItemId?: string | null;
+  weightPercent?: number | null;
+};
+type MicroTopicOption = {
+  id: string;
+  macroTopicId: string;
+  name: string;
 };
 type CatalogOfferOption = {
   id: string;
@@ -447,12 +472,16 @@ type ClientStrategyOptions = {
   tones: string[];
   ctas: string[];
   pains: string[];
+  regulatoryRestrictions?: string;
 };
 type Plan = {
   schedule: SocialMediaSchedule | null;
   months: string[];
   posts: ProjectPost[];
+  pillars?: PillarBalanceOption[];
   editorialLines?: EditorialLineOption[];
+  macroTopics?: MacroTopicOption[];
+  microTopics?: MicroTopicOption[];
   catalogOffers?: CatalogOfferOption[];
   clientStrategy?: ClientStrategyOptions;
 };
@@ -554,6 +583,10 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
       callToAction?: string | null;
       editorialBrief?: Record<string, unknown> | null;
       formatConfig?: Record<string, unknown> | null;
+      macroTopicId?: string | null;
+      microTopicId?: string | null;
+      hookType?: "SEASONAL" | "NEWS" | "TREND" | "CAMPAIGN" | null;
+      hookLabel?: string | null;
     }
   ) {
     setSavingPostId(postId);
@@ -742,6 +775,57 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
             )}
           </div>
 
+          {/* Alerta fixo de restrição regulatória */}
+          {plan.clientStrategy?.regulatoryRestrictions?.trim() && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Restrição Regulatória: </span>
+                <span>{plan.clientStrategy.regulatoryRestrictions}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Barra de Saldo ao Vivo das Cotas (%) dos Pilares */}
+          {(() => {
+            const pillarsList = (plan.pillars || []).filter((p) => p.weightPercent > 0);
+            if (!pillarsList.length || !plan.posts.length) return null;
+            const activePosts = plan.posts.filter((p) => !p.archivedAt);
+            const quotas = calculateHamiltonQuotas(
+              pillarsList.map((p) => ({ id: p.id, weightPercent: p.weightPercent })),
+              activePosts.length,
+            );
+            const linePillarMap = new Map((plan.editorialLines || []).map((l) => [l.id, l.pillarId]));
+            return (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
+                <span className="font-bold text-slate-600 text-[11px] uppercase tracking-wider">
+                  Saldo do Mês:
+                </span>
+                {pillarsList.map((p) => {
+                  const used = activePosts.filter(
+                    (post) => post.editorialLineId && linePillarMap.get(post.editorialLineId) === p.id,
+                  ).length;
+                  const target = quotas[p.id] ?? 0;
+                  const ok = used === target;
+                  return (
+                    <span
+                      key={p.id}
+                      className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                        ok
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : used > target
+                            ? "border-amber-200 bg-amber-50 text-amber-800"
+                            : "border-slate-200 bg-white text-slate-700"
+                      }`}
+                    >
+                      {p.name}: {used}/{target}
+                    </span>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           <div className="space-y-2.5">
             {plan.posts.map((post, idx) => {
               const isSaving = savingPostId === post.id;
@@ -897,6 +981,96 @@ export function ProjectSocialMediaPlan({ projectId, startDate, archived }: {
                       </select>
                     </label>
                   </div>
+
+                  {/* Linha complementar: Assunto Macro, Micro Assunto e Gancho de Momento */}
+                  {((plan.macroTopics && plan.macroTopics.length > 0) || post.hookType || post.hookLabel || true) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-2.5 pt-2.5 border-t border-slate-100">
+                      <label className="block">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Assunto Macro
+                        </span>
+                        <select
+                          disabled={locked}
+                          value={post.macroTopicId || ""}
+                          onChange={e =>
+                            void updatePost(post.id, {
+                              macroTopicId: e.target.value || null,
+                              microTopicId: null,
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                        >
+                          <option value="">Opcional / Livre</option>
+                          {(plan.macroTopics || []).map(m => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Micro Assunto
+                        </span>
+                        <select
+                          disabled={locked || !post.macroTopicId}
+                          value={post.microTopicId || ""}
+                          onChange={e => void updatePost(post.id, { microTopicId: e.target.value || null })}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                        >
+                          <option value="">
+                            {post.macroTopicId ? "Escolha um recorte..." : "Selecione o Macro antes"}
+                          </option>
+                          {(plan.microTopics || [])
+                            .filter(mi => mi.macroTopicId === post.macroTopicId)
+                            .map(mi => (
+                              <option key={mi.id} value={mi.id}>{mi.name}</option>
+                            ))}
+                        </select>
+                      </label>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label className="block">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Gancho Momento
+                          </span>
+                          <select
+                            disabled={locked}
+                            value={post.hookType || ""}
+                            onChange={e =>
+                              void updatePost(post.id, {
+                                hookType: (e.target.value || null) as ProjectPost["hookType"],
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                          >
+                            <option value="">Evergreen</option>
+                            <option value="SEASONAL">Sazonal</option>
+                            <option value="NEWS">Notícia</option>
+                            <option value="TREND">Trend</option>
+                            <option value="CAMPAIGN">Campanha</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Detalhe Gancho
+                          </span>
+                          <input
+                            type="text"
+                            disabled={locked || !post.hookType}
+                            defaultValue={post.hookLabel || ""}
+                            onBlur={e => {
+                              const next = e.target.value.trim() || null;
+                              if (next !== (post.hookLabel || null)) {
+                                void updatePost(post.id, { hookLabel: next });
+                              }
+                            }}
+                            placeholder="Ex.: Dia das Mães"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Resumo estratégico rápido */}
                   {(() => {

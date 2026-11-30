@@ -29,6 +29,11 @@ const inputSchema = z.discriminatedUnion("action", [
     callToAction: z.string().trim().max(1000).nullable().optional(),
     editorialBrief: z.record(z.string(), z.unknown()).nullable().optional(),
     formatConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+    macroTopicId: z.string().uuid().nullable().optional(),
+    microTopicId: z.string().uuid().nullable().optional(),
+    hookType: z.enum(["SEASONAL", "NEWS", "TREND", "CAMPAIGN"]).nullable().optional(),
+    hookLabel: z.string().trim().max(300).nullable().optional(),
+    hookSourceUrl: z.string().trim().max(1000).nullable().optional(),
   }),
   z.object({
     action: z.literal("AUTO_ORGANIZE"),
@@ -59,7 +64,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     ]);
     const clientId = projectMeta.rows[0]?.clientId;
     const month = requestedMonth ? projectMonthSchema.parse(requestedMonth) : months.rows[0]?.month;
-    const [posts, editorialLines, catalogOffers, audiencesRes, identityRes] = await Promise.all([
+    const [posts, pillarsRes, editorialLines, catalogOffers, audiencesRes, identityRes, macroTopicsRes, microTopicsRes] = await Promise.all([
       month ? query(
         `SELECT c.id, c.title, c.central_idea AS "centralIdea", c.scheduled_date::text AS "scheduledDate",
                 c.scheduled_time::text AS "scheduledTime", c.status, c.archived_at AS "archivedAt",
@@ -68,7 +73,9 @@ export async function GET(request: Request, { params }: RouteContext) {
                 c.offer_name AS "offerName", c.project_post_number AS "projectPostNumber",
                 c.target_audience_name AS "targetAudienceName", c.tone_of_voice AS "toneOfVoice",
                 c.call_to_action AS "callToAction", c.editorial_brief AS "editorialBrief",
-                c.format_config AS "formatConfig"
+                c.format_config AS "formatConfig",
+                c.macro_topic_id AS "macroTopicId", c.micro_topic_id AS "microTopicId",
+                c.hook_type AS "hookType", c.hook_label AS "hookLabel", c.hook_source_url AS "hookSourceUrl"
          FROM content_calendar_items c
          LEFT JOIN client_editorial_lines el ON el.id = c.editorial_line_id
          WHERE c.project_id = $1 AND c.project_month = $2
@@ -76,11 +83,23 @@ export async function GET(request: Request, { params }: RouteContext) {
         [id, month + "-01"],
       ) : Promise.resolve(null),
       clientId ? query(
-        `SELECT id, pillar_id AS "pillarId", pillar_name AS "pillarName", theme, objective,
-                preferred_formats AS "preferredFormats"
-         FROM client_editorial_lines
-         WHERE client_id = $1 AND is_active = true AND archived_at IS NULL
-         ORDER BY pillar_name, theme`,
+        `SELECT id, name, function_role AS "functionRole", funnel_stage AS "funnelStage",
+                weight_percent AS "weightPercent", default_cta AS "defaultCta"
+         FROM client_editorial_pillars
+         WHERE client_id = $1 AND archived_at IS NULL
+         ORDER BY order_index, name`,
+        [clientId],
+      ) : Promise.resolve({ rows: [] }),
+      clientId ? query(
+        `SELECT el.id, el.pillar_id AS "pillarId", el.pillar_name AS "pillarName", el.theme, el.objective,
+                el.preferred_formats AS "preferredFormats",
+                el.is_fixed_series AS "isFixedSeries", el.series_name AS "seriesName",
+                el.recurrence_weekday AS "recurrenceWeekday", el.journey_stage AS "journeyStage"
+         FROM client_editorial_lines el
+         LEFT JOIN client_editorial_pillars p ON p.id = el.pillar_id
+         WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
+           AND (p.id IS NULL OR p.archived_at IS NULL)
+         ORDER BY el.pillar_name, el.theme`,
         [clientId],
       ) : Promise.resolve({ rows: [] }),
       clientId ? query(
@@ -98,9 +117,24 @@ export async function GET(request: Request, { params }: RouteContext) {
         [clientId],
       ) : Promise.resolve({ rows: [] }),
       clientId ? query(
-        `SELECT communication_profile, tone_of_voice, default_ctas, pain_points
+        `SELECT communication_profile, tone_of_voice, default_ctas, pain_points,
+                regulatory_restrictions, capture_profile
          FROM client_identities
          WHERE client_id = $1 LIMIT 1`,
+        [clientId],
+      ) : Promise.resolve({ rows: [] }),
+      clientId ? query(
+        `SELECT id, name, catalog_item_id AS "catalogItemId", weight_percent AS "weightPercent"
+         FROM client_macro_topics
+         WHERE client_id = $1 AND archived_at IS NULL
+         ORDER BY order_index, name`,
+        [clientId],
+      ) : Promise.resolve({ rows: [] }),
+      clientId ? query(
+        `SELECT id, macro_topic_id AS "macroTopicId", name, journey_stage AS "journeyStage"
+         FROM client_micro_topics
+         WHERE client_id = $1 AND archived_at IS NULL
+         ORDER BY name`,
         [clientId],
       ) : Promise.resolve({ rows: [] }),
     ]);
@@ -110,7 +144,10 @@ export async function GET(request: Request, { params }: RouteContext) {
       schedule: schedule.rows[0] ?? null,
       months: months.rows.map(row => row.month),
       posts: posts?.rows ?? [],
+      pillars: pillarsRes.rows,
       editorialLines: editorialLines.rows,
+      macroTopics: macroTopicsRes.rows,
+      microTopics: microTopicsRes.rows,
       catalogOffers: catalogOffers.rows,
       clientStrategy: {
         audiences: audiencesRes.rows,
@@ -119,6 +156,8 @@ export async function GET(request: Request, { params }: RouteContext) {
         tones: Array.isArray(idRow?.tone_of_voice) ? idRow.tone_of_voice : [],
         ctas: Array.isArray(idRow?.default_ctas) ? idRow.default_ctas : [],
         pains: Array.isArray(idRow?.pain_points) ? idRow.pain_points : [],
+        regulatoryRestrictions: typeof idRow?.regulatory_restrictions === "string" ? idRow.regulatory_restrictions : "",
+        captureProfile: idRow?.capture_profile || null,
       },
     });
   } catch {
@@ -231,6 +270,26 @@ export async function POST(request: Request, { params }: RouteContext) {
           paramsList.push(data.formatConfig ? JSON.stringify(data.formatConfig) : "{}");
           updates.push(`format_config = $${paramsList.length}::jsonb`);
         }
+        if (data.macroTopicId !== undefined) {
+          paramsList.push(data.macroTopicId);
+          updates.push(`macro_topic_id = $${paramsList.length}`);
+        }
+        if (data.microTopicId !== undefined) {
+          paramsList.push(data.microTopicId);
+          updates.push(`micro_topic_id = $${paramsList.length}`);
+        }
+        if (data.hookType !== undefined) {
+          paramsList.push(data.hookType);
+          updates.push(`hook_type = $${paramsList.length}`);
+        }
+        if (data.hookLabel !== undefined) {
+          paramsList.push(data.hookLabel || null);
+          updates.push(`hook_label = $${paramsList.length}`);
+        }
+        if (data.hookSourceUrl !== undefined) {
+          paramsList.push(data.hookSourceUrl || null);
+          updates.push(`hook_source_url = $${paramsList.length}`);
+        }
         if (!updates.length) return;
         updates.push("updated_at = NOW()");
         await db.query(
@@ -241,34 +300,102 @@ export async function POST(request: Request, { params }: RouteContext) {
       }
 
       if (data.action === "AUTO_ORGANIZE") {
-        const [postsRes, linesRes, offersRes] = await Promise.all([
-          db.query<{ id: string; projectPostNumber: number | null; selectedHeadline: string | null; centralIdea: string | null }>(
-            `SELECT id, project_post_number AS "projectPostNumber", selected_headline AS "selectedHeadline", central_idea AS "centralIdea"
+        const monthDate = data.month + "-01";
+        const [postsRes, pillarsRes, linesRes, offersRes, macroRes, microRes, idRes, prevCountsRes] = await Promise.all([
+          db.query<{
+            id: string;
+            projectPostNumber: number | null;
+            selectedHeadline: string | null;
+            centralIdea: string | null;
+            scheduledDate: string | null;
+            status: string | null;
+            editorialLineId: string | null;
+            macroTopicId: string | null;
+          }>(
+            `SELECT id, project_post_number AS "projectPostNumber", selected_headline AS "selectedHeadline",
+                    central_idea AS "centralIdea", scheduled_date::text AS "scheduledDate", status,
+                    editorial_line_id AS "editorialLineId", macro_topic_id AS "macroTopicId"
              FROM content_calendar_items
              WHERE project_id = $1 AND project_month = $2 AND archived_at IS NULL
              ORDER BY project_post_number, scheduled_date`,
-            [id, data.month + "-01"],
+            [id, monthDate],
           ),
-          db.query<{ id: string; pillarId: string | null; pillarName: string; theme: string; preferredFormats: string[] }>(
-            `SELECT id, pillar_id AS "pillarId", pillar_name AS "pillarName", theme,
-                    preferred_formats AS "preferredFormats"
-             FROM client_editorial_lines
-             WHERE client_id = $1 AND is_active = true AND archived_at IS NULL
-             ORDER BY pillar_name, theme`,
+          db.query<{ id: string; name: string; weightPercent: number }>(
+            `SELECT id, name, weight_percent AS "weightPercent"
+             FROM client_editorial_pillars
+             WHERE client_id = $1 AND archived_at IS NULL
+             ORDER BY order_index, name`,
             [project.clientId],
           ),
-          db.query<{ name: string }>(
-            `SELECT name FROM client_catalog_items
+          db.query<{
+            id: string;
+            pillarId: string | null;
+            pillarName: string;
+            theme: string;
+            preferredFormats: string[];
+            isFixedSeries: boolean;
+            recurrenceWeekday: number | null;
+          }>(
+            `SELECT el.id, el.pillar_id AS "pillarId", el.pillar_name AS "pillarName", el.theme,
+                    el.preferred_formats AS "preferredFormats",
+                    el.is_fixed_series AS "isFixedSeries", el.recurrence_weekday AS "recurrenceWeekday"
+             FROM client_editorial_lines el
+             LEFT JOIN client_editorial_pillars p ON p.id = el.pillar_id
+             WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL
+               AND (p.id IS NULL OR p.archived_at IS NULL)
+             ORDER BY el.pillar_name, el.theme`,
+            [project.clientId],
+          ),
+          db.query<{ id: string; name: string }>(
+            `SELECT id, name FROM client_catalog_items
              WHERE client_id = $1 AND is_active = true
              ORDER BY order_index, created_at`,
             [project.clientId],
           ),
+          db.query<{ id: string; name: string; weightPercent: number | null; catalogItemId: string | null }>(
+            `SELECT id, name, weight_percent AS "weightPercent", catalog_item_id AS "catalogItemId"
+             FROM client_macro_topics
+             WHERE client_id = $1 AND archived_at IS NULL
+             ORDER BY order_index, name`,
+            [project.clientId],
+          ),
+          db.query<{ id: string; macroTopicId: string; name: string }>(
+            `SELECT id, macro_topic_id AS "macroTopicId", name
+             FROM client_micro_topics
+             WHERE client_id = $1 AND archived_at IS NULL
+             ORDER BY name`,
+            [project.clientId],
+          ),
+          db.query<{ capture_profile: Record<string, unknown> | null }>(
+            `SELECT capture_profile FROM client_identities WHERE client_id = $1 LIMIT 1`,
+            [project.clientId],
+          ),
+          db.query<{ pillarId: string | null; total: number }>(
+            `SELECT el.pillar_id AS "pillarId", count(*)::int AS total
+             FROM content_calendar_items c
+             JOIN client_editorial_lines el ON el.id = c.editorial_line_id
+             WHERE c.project_id = $1 AND c.project_month = ($2::date - INTERVAL '1 month')::date
+               AND c.archived_at IS NULL
+             GROUP BY el.pillar_id`,
+            [id, monthDate],
+          ),
         ]);
+
+        const prevCounts: Record<string, number> = {};
+        for (const row of prevCountsRes.rows) {
+          if (row.pillarId) prevCounts[row.pillarId] = row.total;
+        }
+
         const postMap = new Map(postsRes.rows.map((r) => [r.id, r]));
         const assignments = buildAutoOrganizedPostAssignments({
-          postIds: postsRes.rows.map((r) => r.id),
+          posts: postsRes.rows,
+          pillars: pillarsRes.rows,
           editorialLines: linesRes.rows,
           offers: offersRes.rows,
+          macroTopics: macroRes.rows,
+          microTopics: microRes.rows,
+          captureProfile: idRes.rows[0]?.capture_profile || null,
+          previousMonthPillarCounts: prevCounts,
         });
         for (const item of assignments) {
           const meta = postMap.get(item.postId);
@@ -282,13 +409,24 @@ export async function POST(request: Request, { params }: RouteContext) {
           await db.query(
             `UPDATE content_calendar_items
              SET editorial_line_id = COALESCE($3, editorial_line_id),
-                 offer_name = $4,
-                 format = $5,
-                 title = $6,
-                 post_tag = CASE WHEN NULLIF(btrim(COALESCE(post_tag, '')), '') IS NULL OR post_tag = format THEN $5 ELSE post_tag END,
+                 macro_topic_id = COALESCE($4, macro_topic_id),
+                 micro_topic_id = COALESCE($5, micro_topic_id),
+                 offer_name = $6,
+                 format = $7,
+                 title = $8,
+                 post_tag = CASE WHEN NULLIF(btrim(COALESCE(post_tag, '')), '') IS NULL OR post_tag = format THEN $7 ELSE post_tag END,
                  updated_at = NOW()
              WHERE id = $1 AND project_id = $2`,
-            [item.postId, id, item.editorialLineId, item.offerName, item.format, dynamicTitle],
+            [
+              item.postId,
+              id,
+              item.editorialLineId,
+              item.macroTopicId,
+              item.microTopicId,
+              item.offerName,
+              item.format,
+              dynamicTitle,
+            ],
           );
         }
         return;

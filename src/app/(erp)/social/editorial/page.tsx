@@ -2,13 +2,36 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import Link from "next/link";
 import { useCompany } from "@/lib/context/company-context";
-import { contentCompanyId, INTERNAL_COMPANY_ID } from "@/modules/clients/internal-company";
+import { contentCompanyId } from "@/modules/clients/internal-company";
 import { normalizeFrequencyLevel, type FrequencyLevel } from "@/modules/clients/content-settings";
+import { socialFormats } from "@/modules/clients/content-delivery";
+import { FUNNEL_STAGES, JOURNEY_STAGES } from "@/modules/clients/content-brief";
+import {
+  DEFAULT_EDITORIAL_PILLARS,
+  type EditorialAngleDefinition,
+  type FunnelStage,
+  type JourneyStage,
+  type PillarFunctionRole,
+} from "@/modules/clients/editorial-angles-catalog";
 import { EditorialPlanner } from "@/components/content-studio/editorial-planner";
 import { SocialWorkflowStepper } from "@/components/content-studio/social-workflow-stepper";
-import { IdentityAiButton } from "@/components/clients/identity-ai-button";
+import { EditorialDirectionPanel } from "@/components/content-studio/editorial-direction-panel";
+import { EditorialAnglesCatalogModal } from "@/components/content-studio/editorial-angles-catalog-modal";
+import { EditorialTopicsTree } from "@/components/content-studio/editorial-topics-tree";
+import { EditorialSpatialViews } from "@/components/content-studio/editorial-spatial-views";
+import {
+  EMPTY_DIRECTION,
+  normalizeDirectionState,
+  type AudienceSummaryOption,
+  type CatalogOfferOption,
+  type EditorialAngleLineItem,
+  type EditorialDirectionState,
+  type EditorialPillarItem,
+  type MacroTopicItem,
+  type MicroTopicItem,
+  type MonthStatRow,
+} from "@/components/content-studio/editorial-types";
 import { toast } from "@/components/ui/toast-provider";
 import {
   Sparkles,
@@ -17,45 +40,22 @@ import {
   RefreshCw,
   Archive,
   Edit2,
-  Trash2,
   CheckCircle2,
   AlertCircle,
   FileText,
-  Check,
-  X,
-  ChevronDown,
-  ChevronRight,
-  Lightbulb,
+  BookOpen,
+  Wand2,
+  CalendarClock,
 } from "lucide-react";
 
-interface Pillar {
-  id: string;
-  name: string;
-  archived_at: string | null;
-}
-
-interface ThemeLine {
-  id: string;
-  pillar_id?: string | null;
-  pillar_name: string;
-  theme: string;
-  objective: string;
-  preferred_formats: string[];
-  frequency_per_month: FrequencyLevel | string | number;
-  notes: string;
-  custom_fields?: { label: string; value: string }[];
-  is_active: boolean;
-  archived_at: string | null;
-}
-
-const ALL_FORMAT_OPTIONS = [
-  "Reels",
-  "Carrossel",
-  "Post estático",
-  "Story",
-  "Vídeo longo",
-  "Artigo / Blog",
-  "Depoimento",
+const WEEKDAY_OPTIONS = [
+  { value: 0, label: "Domingo" },
+  { value: 1, label: "Segunda-feira" },
+  { value: 2, label: "Terça-feira" },
+  { value: 3, label: "Quarta-feira" },
+  { value: 4, label: "Quinta-feira" },
+  { value: 5, label: "Sexta-feira" },
+  { value: 6, label: "Sábado" },
 ];
 
 export default function EditorialPage() {
@@ -76,7 +76,7 @@ export default function EditorialPage() {
 function EditorialContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { selectedCompany, availableCompanies, selectCompany } = useCompany();
+  const { selectedCompany, availableCompanies } = useCompany();
 
   const queryClientId = searchParams.get("clientId");
   const activeClientId = queryClientId || contentCompanyId(selectedCompany);
@@ -89,25 +89,49 @@ function EditorialContent() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [aiPlannerOpen, setAiPlannerOpen] = useState(false);
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [standardModalOpen, setStandardModalOpen] = useState(false);
+  const [archiveLegacyPillars, setArchiveLegacyPillars] = useState(true);
+  const [activateStarterAngles, setActivateStarterAngles] = useState(true);
 
-  const [pillars, setPillars] = useState<Pillar[]>([]);
-  const [lines, setLines] = useState<ThemeLine[]>([]);
+  const [direction, setDirection] = useState<EditorialDirectionState>(EMPTY_DIRECTION);
+  const [pillars, setPillars] = useState<EditorialPillarItem[]>([]);
+  const [lines, setLines] = useState<EditorialAngleLineItem[]>([]);
+  const [macroTopics, setMacroTopics] = useState<MacroTopicItem[]>([]);
+  const [microTopics, setMicroTopics] = useState<MicroTopicItem[]>([]);
+  const [catalogItems, setCatalogItems] = useState<CatalogOfferOption[]>([]);
+  const [audiences, setAudiences] = useState<AudienceSummaryOption[]>([]);
+  const [monthStats, setMonthStats] = useState<MonthStatRow[]>([]);
   const [generalNotes, setGeneralNotes] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
 
-  // Modais de Criação / Edição
+  // Modal Pilar
   const [pillarModalOpen, setPillarModalOpen] = useState(false);
-  const [editingPillar, setEditingPillar] = useState<Pillar | null>(null);
+  const [editingPillar, setEditingPillar] = useState<EditorialPillarItem | null>(null);
   const [pillarNameInput, setPillarNameInput] = useState("");
+  const [pillarRoleInput, setPillarRoleInput] = useState<PillarFunctionRole>("CUSTOM");
+  const [pillarFunnelInput, setPillarFunnelInput] = useState<FunnelStage>("TOP");
+  const [pillarWeightInput, setPillarWeightInput] = useState<number>(20);
+  const [pillarCtaInput, setPillarCtaInput] = useState("");
 
+  // Modal Ângulo de Abordagem
   const [themeModalOpen, setThemeModalOpen] = useState(false);
-  const [editingTheme, setEditingTheme] = useState<ThemeLine | null>(null);
+  const [editingTheme, setEditingTheme] = useState<EditorialAngleLineItem | null>(null);
   const [themePillarId, setThemePillarId] = useState("");
   const [themeNameInput, setThemeNameInput] = useState("");
   const [themeObjectiveInput, setThemeObjectiveInput] = useState("");
   const [themeNotesInput, setThemeNotesInput] = useState("");
   const [themeFormats, setThemeFormats] = useState<string[]>(["Reels", "Carrossel"]);
   const [themeFrequency, setThemeFrequency] = useState<FrequencyLevel>("Média");
+  const [themeJourneyStage, setThemeJourneyStage] = useState<string>("");
+  const [themeIsFixedSeries, setThemeIsFixedSeries] = useState(false);
+  const [themeSeriesName, setThemeSeriesName] = useState("");
+  const [themeRecurrenceWeekday, setThemeRecurrenceWeekday] = useState<string>("");
+
+  const notifyOk = (msg: string) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(null), 3500);
+  };
 
   const loadData = useCallback(async (clientId: string) => {
     if (!clientId) return;
@@ -121,8 +145,14 @@ function EditorialContent() {
 
       if (confRes.ok) {
         const confData = await confRes.json();
+        setDirection(normalizeDirectionState(confData.direction));
         setPillars(confData.pillars || []);
         setLines(confData.lines || []);
+        setMacroTopics(confData.macroTopics || []);
+        setMicroTopics(confData.microTopics || []);
+        setCatalogItems(confData.catalogItems || []);
+        setAudiences(confData.audiences || []);
+        setMonthStats(confData.monthStats || []);
       }
 
       if (identRes.ok) {
@@ -131,7 +161,7 @@ function EditorialContent() {
       }
     } catch (err) {
       console.error(err);
-      setError("Não foi possível carregar os pilares e temas deste cliente.");
+      setError("Não foi possível carregar a Linha Editorial deste cliente.");
     } finally {
       setLoading(false);
     }
@@ -141,118 +171,146 @@ function EditorialContent() {
     void loadData(activeClientId);
   }, [activeClientId, loadData]);
 
-  // Salvar Pilar
+  const postConfig = async (payload: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/content-studio/configuration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, clientId: activeClientId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || "Erro ao salvar configuração.");
+      await loadData(activeClientId);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao salvar configuração.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveDirection = async (next: EditorialDirectionState) => {
+    const ok = await postConfig({ action: "DIRECTION_SAVE", direction: next });
+    if (ok) notifyOk("Direção, captação e regras da marca salvas.");
+  };
+
+  const handleApplyStandardStructure = async () => {
+    const ok = await postConfig({
+      action: "APPLY_STANDARD_STRUCTURE",
+      archiveLegacyPillars,
+      activateStarterAngles,
+    });
+    if (ok) {
+      setStandardModalOpen(false);
+      notifyOk("Estrutura padrão de 5 Pilares e ângulos iniciais aplicada.");
+    }
+  };
+
   const handleSavePillar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pillarNameInput.trim()) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/content-studio/configuration", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "PILLAR_SAVE",
-          clientId: activeClientId,
-          id: editingPillar?.id,
-          name: pillarNameInput.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || "Erro ao salvar pilar.");
+    const ok = await postConfig({
+      action: "PILLAR_SAVE",
+      id: editingPillar?.id,
+      name: pillarNameInput.trim(),
+      functionRole: pillarRoleInput,
+      funnelStage: pillarFunnelInput,
+      weightPercent: Number(pillarWeightInput) || 0,
+      defaultCta: pillarCtaInput.trim(),
+    });
+    if (ok) {
       setPillarModalOpen(false);
-      setFeedback("Pilar salvo com sucesso.");
-      setTimeout(() => setFeedback(null), 3000);
-      await loadData(activeClientId);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar pilar.");
-    } finally {
-      setBusy(false);
+      notifyOk("Pilar salvo com sucesso.");
     }
   };
 
-  // Arquivar / Restaurar Pilar
-  const handleTogglePillarArchive = async (pillar: Pillar) => {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/content-studio/configuration", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "PILLAR_VISIBILITY",
-          clientId: activeClientId,
-          id: pillar.id,
-          archived: !pillar.archived_at,
-        }),
-      });
-      if (!res.ok) throw new Error("Erro ao alterar visibilidade do pilar.");
-      await loadData(activeClientId);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro.");
-    } finally {
-      setBusy(false);
-    }
+  const handleTogglePillarArchive = async (pillar: EditorialPillarItem) => {
+    await postConfig({
+      action: "PILLAR_VISIBILITY",
+      id: pillar.id,
+      archived: !pillar.archived_at,
+    });
   };
 
-  // Salvar Tema
+  const openAngleModal = (pillarId: string, existing?: EditorialAngleLineItem) => {
+    setEditingTheme(existing || null);
+    setThemePillarId(existing?.pillar_id || pillarId);
+    setThemeNameInput(existing?.theme || "");
+    setThemeObjectiveInput(existing?.objective || "");
+    setThemeNotesInput(existing?.notes || "");
+    setThemeFormats(
+      existing?.preferred_formats?.length
+        ? existing.preferred_formats.map((f) => (f === "Story" ? "Stories" : f)).filter((f) => f !== "Depoimento")
+        : ["Reels", "Carrossel"],
+    );
+    setThemeFrequency(normalizeFrequencyLevel(existing?.frequency_per_month));
+    setThemeJourneyStage(existing?.journey_stage || "");
+    setThemeIsFixedSeries(Boolean(existing?.is_fixed_series));
+    setThemeSeriesName(existing?.series_name || "");
+    setThemeRecurrenceWeekday(
+      existing?.recurrence_weekday != null ? String(existing.recurrence_weekday) : "",
+    );
+    setThemeModalOpen(true);
+  };
+
   const handleSaveTheme = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!themeNameInput.trim() || !themePillarId) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/content-studio/configuration", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "THEME_SAVE",
-          clientId: activeClientId,
-          id: editingTheme?.id,
-          pillarId: themePillarId,
-          theme: themeNameInput.trim(),
-          objective: themeObjectiveInput.trim(),
-          preferredFormats: themeFormats,
-          frequencyPerMonth: themeFrequency,
-          notes: themeNotesInput.trim(),
-          customFields: editingTheme?.custom_fields || [],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || "Erro ao salvar tema.");
+    if (!themePillarId || !themeNameInput.trim()) return;
+    const ok = await postConfig({
+      action: "THEME_SAVE",
+      id: editingTheme?.id,
+      pillarId: themePillarId,
+      theme: themeNameInput.trim(),
+      objective: themeObjectiveInput.trim(),
+      preferredFormats: themeFormats.length > 0 ? themeFormats : ["Post estático"],
+      frequencyPerMonth: themeFrequency,
+      notes: themeNotesInput.trim(),
+      customFields: editingTheme?.custom_fields || [],
+      catalogAngleKey: editingTheme?.catalog_angle_key ?? null,
+      journeyStage: (themeJourneyStage || null) as JourneyStage | null,
+      isFixedSeries: themeIsFixedSeries,
+      seriesName: themeIsFixedSeries ? themeSeriesName.trim() || themeNameInput.trim() : null,
+      recurrenceWeekday:
+        themeIsFixedSeries && themeRecurrenceWeekday !== "" ? Number(themeRecurrenceWeekday) : null,
+    });
+    if (ok) {
       setThemeModalOpen(false);
-      setFeedback("Tema editorial salvo com sucesso.");
-      setTimeout(() => setFeedback(null), 3000);
-      await loadData(activeClientId);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar tema.");
-    } finally {
-      setBusy(false);
+      notifyOk("Ângulo de abordagem salvo com sucesso.");
     }
   };
 
-  // Arquivar / Restaurar Tema
-  const handleToggleThemeArchive = async (theme: ThemeLine) => {
-    setBusy(true);
-    try {
-      const isArchived = !theme.is_active || Boolean(theme.archived_at);
-      const res = await fetch("/api/content-studio/configuration", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "THEME_VISIBILITY",
-          clientId: activeClientId,
-          id: theme.id,
-          archived: !isArchived,
-        }),
-      });
-      if (!res.ok) throw new Error("Erro ao alterar visibilidade do tema.");
-      await loadData(activeClientId);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro.");
-    } finally {
-      setBusy(false);
-    }
+  const handleActivateCatalogAngle = async (
+    angle: EditorialAngleDefinition,
+    targetPillarId: string,
+    formats: string[],
+  ) => {
+    const ok = await postConfig({
+      action: "THEME_SAVE",
+      pillarId: targetPillarId,
+      theme: angle.name,
+      objective: angle.description,
+      preferredFormats: formats,
+      frequencyPerMonth: "Média",
+      notes: `Gancho exemplo: ${angle.exampleHook}`,
+      customFields: [],
+      catalogAngleKey: angle.key,
+      journeyStage: angle.journeyStage,
+      isFixedSeries: false,
+    });
+    if (ok) notifyOk(`Ângulo "${angle.name}" ativado!`);
   };
 
-  // Salvar Notas Gerais da Linha Editorial
+  const handleToggleThemeArchive = async (theme: EditorialAngleLineItem) => {
+    const isArchived = !theme.is_active || Boolean(theme.archived_at);
+    await postConfig({
+      action: "THEME_VISIBILITY",
+      id: theme.id,
+      archived: !isArchived,
+    });
+  };
+
   const handleSaveGeneralNotes = async () => {
     setSavingNotes(true);
     try {
@@ -262,8 +320,7 @@ function EditorialContent() {
         body: JSON.stringify({ notes: generalNotes }),
       });
       if (!res.ok) throw new Error("Erro ao salvar observações editoriais.");
-      setFeedback("Observações editoriais salvas.");
-      setTimeout(() => setFeedback(null), 3000);
+      notifyOk("Observações editoriais salvas.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro.");
     } finally {
@@ -272,34 +329,35 @@ function EditorialContent() {
   };
 
   const activePillars = pillars.filter((p) => showArchived || !p.archived_at);
+  const legacyNonStandardCount = pillars.filter(
+    (p) =>
+      !p.archived_at &&
+      !DEFAULT_EDITORIAL_PILLARS.some((t) => t.name.toLowerCase() === p.name.trim().toLowerCase()),
+  ).length;
 
-  // Mapear temas por pilar (inclusive os que possuem apenas pillar_name sem pillar_id para não perder nada!)
-  const getThemesForPillar = (pillar: Pillar) => {
-    return lines.filter((l) => {
+  // Formatos reais disponíveis conforme Canais Ativos
+  const availableFormats: string[] = [
+    ...socialFormats,
+    ...(direction.activeChannels.includes("YouTube") ? ["Vídeo longo"] : []),
+    ...(direction.activeChannels.includes("Blog/Site") || direction.activeChannels.includes("LinkedIn")
+      ? ["Artigo / Blog"]
+      : []),
+  ];
+
+  const getThemesForPillar = (pillar: EditorialPillarItem) =>
+    lines.filter((l) => {
       const matchesPillar =
         l.pillar_id === pillar.id ||
         (!l.pillar_id && l.pillar_name.trim().toLowerCase() === pillar.name.trim().toLowerCase());
       const isActive = showArchived || (l.is_active && !l.archived_at);
       return matchesPillar && isActive;
     });
-  };
-
-  // Temas órfãos que não batem com nenhum pilar cadastrado
-  const orphanThemes = lines.filter((l) => {
-    const hasPillar = pillars.some(
-      (p) =>
-        p.id === l.pillar_id ||
-        p.name.trim().toLowerCase() === l.pillar_name.trim().toLowerCase()
-    );
-    const isActive = showArchived || (l.is_active && !l.archived_at);
-    return !hasPillar && isActive;
-  });
 
   return (
     <div className="min-h-screen bg-zinc-50/60 pb-20">
       {/* Header Sticky */}
       <header className="sticky top-0 z-30 bg-white/95 border-b border-zinc-200 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-950 text-white flex items-center justify-center shadow-2xs">
               <Layers className="w-5 h-5 text-zinc-100" />
@@ -312,12 +370,30 @@ function EditorialContent() {
                 </span>
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
-                Tela única: gerencie pilares de conteúdo e seus temas desdobrados para {activeCompany.name}.
+                Cockpit estratégico: Direção, Captação, Pilares (%), 48 Ângulos e Árvore de Assuntos.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStandardModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition cursor-pointer"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              Aplicar 5 Pilares Padrão
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCatalogModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
+              Catálogo (48 Ângulos)
+            </button>
+
             <button
               type="button"
               onClick={() => setAiPlannerOpen((prev) => !prev)}
@@ -332,6 +408,10 @@ function EditorialContent() {
               onClick={() => {
                 setEditingPillar(null);
                 setPillarNameInput("");
+                setPillarRoleInput("CUSTOM");
+                setPillarFunnelInput("TOP");
+                setPillarWeightInput(20);
+                setPillarCtaInput("");
                 setPillarModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-zinc-950 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 transition shadow-2xs cursor-pointer"
@@ -343,9 +423,9 @@ function EditorialContent() {
         </div>
       </header>
 
-      {/* Conteúdo Principal */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 mt-6 space-y-6">
         <SocialWorkflowStepper activeStep="editorial" />
+
         {feedback && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -360,7 +440,14 @@ function EditorialContent() {
           </div>
         )}
 
-        {/* Bloco de Assistente de IA */}
+        {/* Bloco 1, 2 e 6: Direção, Captação & Momento */}
+        <EditorialDirectionPanel
+          value={direction}
+          busy={busy}
+          onSave={handleSaveDirection}
+        />
+
+        {/* Assistente IA legado preservado */}
         {aiPlannerOpen && (
           <div className="p-6 rounded-2xl bg-white border border-emerald-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
@@ -392,501 +479,527 @@ function EditorialContent() {
               onUse={(idea) => router.push(`/prompt-creator?prompt=${encodeURIComponent(idea)}`)}
               onManual={() => {
                 if (activePillars.length > 0) {
-                  setEditingTheme(null);
-                  setThemePillarId(activePillars[0].id);
-                  setThemeNameInput("");
-                  setThemeObjectiveInput("");
-                  setThemeNotesInput("");
-                  setThemeFormats(["Reels", "Carrossel"]);
-                  setThemeFrequency("Média");
-                  setThemeModalOpen(true);
+                  openAngleModal(activePillars[0].id);
                 } else {
-                  toast.warning("Cadastre ao menos um pilar antes de adicionar temas.");
+                  toast.warning("Cadastre ou aplique os pilares antes de adicionar ângulos.");
                 }
               }}
             />
           </div>
         )}
 
-        {/* Barra de Filtro de Arquivados */}
+        {/* Bloco 5: Árvore Temática (Assuntos Macro -> Micro Assuntos) */}
+        <EditorialTopicsTree
+          macroTopics={macroTopics}
+          microTopics={microTopics}
+          catalogItems={catalogItems}
+          audiences={audiences}
+          showArchived={showArchived}
+          busy={busy}
+          onSaveMacro={async (payload) => {
+            const ok = await postConfig({ action: "MACRO_TOPIC_SAVE", ...payload });
+            if (ok) notifyOk("Assunto Macro salvo.");
+          }}
+          onToggleMacroArchive={async (item) => {
+            await postConfig({
+              action: "MACRO_TOPIC_VISIBILITY",
+              id: item.id,
+              archived: !item.archived_at,
+            });
+          }}
+          onDeleteMacro={async (id) => {
+            await postConfig({ action: "MACRO_TOPIC_DELETE", id });
+          }}
+          onSaveMicro={async (payload) => {
+            const ok = await postConfig({ action: "MICRO_TOPIC_SAVE", ...payload });
+            if (ok) notifyOk("Micro Assunto salvo.");
+          }}
+          onToggleMicroArchive={async (item) => {
+            await postConfig({
+              action: "MICRO_TOPIC_VISIBILITY",
+              id: item.id,
+              archived: !item.archived_at,
+            });
+          }}
+          onDeleteMicro={async (id) => {
+            await postConfig({ action: "MICRO_TOPIC_DELETE", id });
+          }}
+        />
+
+        {/* Barra de Filtro */}
         <div className="flex items-center justify-between">
           <label className="flex items-center gap-2 text-xs font-medium text-zinc-600 cursor-pointer">
             <input
               type="checkbox"
               checked={showArchived}
               onChange={(e) => setShowArchived(e.target.checked)}
-              className="rounded text-zinc-900 focus:ring-zinc-400"
             />
-            Mostrar pilares e temas arquivados
+            Mostrar arquivados
           </label>
-
-          <span className="text-xs text-zinc-400">
-            {activePillars.length} pilares · {lines.length} temas cadastrados
+          <span className="text-xs text-zinc-500">
+            {activePillars.length} pilar(es) · {lines.filter((l) => l.is_active && !l.archived_at).length} ângulo(s) ativo(s)
           </span>
         </div>
 
+        {/* As 3 Visões Espaciais */}
         {loading ? (
-          <div className="p-16 text-center text-xs text-zinc-400 flex flex-col items-center justify-center gap-3">
-            <RefreshCw className="w-6 h-6 animate-spin text-zinc-400" />
-            <span>Carregando linha editorial de {activeCompany.name}...</span>
-          </div>
-        ) : activePillars.length === 0 ? (
-          <div className="p-16 text-center border border-dashed border-zinc-200 rounded-2xl bg-white space-y-3">
-            <Layers className="w-8 h-8 text-zinc-300 mx-auto" />
-            <h3 className="font-bold text-sm text-zinc-900">Nenhum pilar editorial cadastrado</h3>
-            <p className="text-xs text-zinc-500 max-w-md mx-auto">
-              Pilares organizam os grandes temas de conteúdo da marca (ex: Planejamento, Antes e Depois, Soluções Rápidas).
-            </p>
-            <div className="flex justify-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingPillar(null);
-                  setPillarNameInput("");
-                  setPillarModalOpen(true);
-                }}
-                className="px-4 py-2 bg-zinc-950 text-white text-xs font-semibold rounded-xl hover:bg-zinc-800 transition"
-              >
-                Criar primeiro pilar
-              </button>
-            </div>
-          </div>
+          <div className="p-10 text-center text-xs text-zinc-500">Carregando estrutura editorial...</div>
         ) : (
-          <div className="space-y-6">
-            {/* Lista de Pilares e seus Temas Agrupados */}
-            {activePillars.map((pillar) => {
-              const pillarThemes = getThemesForPillar(pillar);
-
-              return (
-                <article
-                  key={pillar.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4"
-                >
-                  <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-zinc-100 pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-zinc-900 shrink-0" />
-                      <h2 className="text-base font-bold text-zinc-950">
-                        {pillar.name}
-                        {pillar.archived_at && (
-                          <span className="ml-2 text-xs font-medium text-zinc-400">
-                            (Arquivado)
-                          </span>
-                        )}
-                      </h2>
-                      <span className="px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 text-[10px] font-semibold border border-zinc-200">
-                        {pillarThemes.length} {pillarThemes.length === 1 ? "tema" : "temas"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTheme(null);
-                          setThemePillarId(pillar.id);
-                          setThemeNameInput("");
-                          setThemeObjectiveInput("");
-                          setThemeNotesInput("");
-                          setThemeFormats(["Reels", "Carrossel"]);
-                          setThemeFrequency("Média");
-                          setThemeModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 text-zinc-800 hover:bg-zinc-100 border border-zinc-200 rounded-xl text-xs font-semibold transition"
+          <EditorialSpatialViews
+            pillars={pillars}
+            lines={lines}
+            macroTopics={macroTopics}
+            monthStats={monthStats}
+            showArchived={showArchived}
+            renderLayerView={() => (
+              <div className="space-y-4">
+                {activePillars.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center space-y-3">
+                    <p className="text-sm font-semibold text-zinc-700">
+                      Nenhum pilar editorial configurado para {activeCompany.name}.
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      Aplique os 5 Pilares Padrão (Atração, Educação/Autoridade, Conexão, Prova Social, Conversão) em 1 clique para começar.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setStandardModalOpen(true)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      Aplicar 5 Pilares Padrão
+                    </button>
+                  </div>
+                ) : (
+                  activePillars.map((pillar) => {
+                    const pillarAngles = getThemesForPillar(pillar);
+                    return (
+                      <section
+                        key={pillar.id}
+                        className={`rounded-2xl border bg-white p-5 shadow-2xs space-y-4 ${
+                          pillar.archived_at ? "border-zinc-200 opacity-70" : "border-zinc-200"
+                        }`}
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        Adicionar Tema
-                      </button>
+                        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-base font-bold text-zinc-950">{pillar.name}</h2>
+                              {pillar.funnel_stage && (
+                                <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-700">
+                                  {FUNNEL_STAGES[pillar.funnel_stage]}
+                                </span>
+                              )}
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                {pillar.weight_percent ?? 0}% da grade
+                              </span>
+                              {pillar.archived_at && (
+                                <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
+                                  Arquivado
+                                </span>
+                              )}
+                            </div>
+                            {pillar.default_cta && (
+                              <p className="text-xs text-zinc-500">
+                                <strong>CTA sugerido:</strong> {pillar.default_cta}
+                              </p>
+                            )}
+                          </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingPillar(pillar);
-                          setPillarNameInput(pillar.name);
-                          setPillarModalOpen(true);
-                        }}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition"
-                        title="Editar nome do pilar"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!pillar.archived_at && (
+                              <button
+                                type="button"
+                                onClick={() => openAngleModal(pillar.id)}
+                                className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                Novo Ângulo
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPillar(pillar);
+                                setPillarNameInput(pillar.name);
+                                setPillarRoleInput(pillar.function_role || "CUSTOM");
+                                setPillarFunnelInput(pillar.funnel_stage || "TOP");
+                                setPillarWeightInput(pillar.weight_percent ?? 0);
+                                setPillarCtaInput(pillar.default_cta || "");
+                                setPillarModalOpen(true);
+                              }}
+                              className="rounded-xl border border-zinc-200 p-1.5 text-zinc-500 hover:bg-zinc-50"
+                              title="Editar Pilar"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePillarArchive(pillar)}
+                              className="rounded-xl border border-zinc-200 p-1.5 text-zinc-500 hover:bg-zinc-50"
+                              title={pillar.archived_at ? "Restaurar" : "Arquivar"}
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </header>
 
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePillarArchive(pillar)}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-700 hover:bg-amber-50 transition"
-                        title={pillar.archived_at ? "Restaurar pilar" : "Arquivar pilar"}
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </header>
-
-                  {/* Temas deste Pilar */}
-                  {pillarThemes.length === 0 ? (
-                    <div className="p-6 text-center border border-dashed border-zinc-200 rounded-xl bg-zinc-50/50">
-                      <p className="text-xs text-zinc-500">
-                        Nenhum tema cadastrado neste pilar ainda.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTheme(null);
-                          setThemePillarId(pillar.id);
-                          setThemeNameInput("");
-                          setThemeObjectiveInput("");
-                          setThemeNotesInput("");
-                          setThemeFormats(["Reels", "Carrossel"]);
-                          setThemeFrequency("Média");
-                          setThemeModalOpen(true);
-                        }}
-                        className="mt-2 text-xs font-semibold text-zinc-800 hover:underline"
-                      >
-                        + Adicionar primeiro tema
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {pillarThemes.map((theme) => {
-                        const freq = normalizeFrequencyLevel(theme.frequency_per_month);
-                        const isArchived = !theme.is_active || Boolean(theme.archived_at);
-
-                        return (
-                          <div
-                            key={theme.id}
-                            className={`p-4 rounded-xl border transition shadow-2xs space-y-2.5 flex flex-col justify-between ${
-                              isArchived
-                                ? "bg-zinc-100/60 border-zinc-200 opacity-60"
-                                : "bg-zinc-50/70 border-zinc-200 hover:border-zinc-400"
-                            }`}
-                          >
-                            <div className="space-y-1.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <h3 className="font-bold text-xs text-zinc-900 leading-snug">
-                                  {theme.theme}
-                                </h3>
-                                <span
-                                  className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                    freq === "Alta"
-                                      ? "bg-rose-50 text-rose-700 border-rose-200"
-                                      : freq === "Média"
-                                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                                      : "bg-blue-50 text-blue-700 border-blue-200"
+                        {pillarAngles.length === 0 ? (
+                          <p className="text-xs text-zinc-400 italic">
+                            Nenhum ângulo de abordagem ativo neste pilar. Adicione manualmente ou escolha no Catálogo.
+                          </p>
+                        ) : (
+                          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                            {pillarAngles.map((angle) => {
+                              const isArc = !angle.is_active || Boolean(angle.archived_at);
+                              return (
+                                <article
+                                  key={angle.id}
+                                  className={`flex flex-col justify-between rounded-xl border p-3.5 space-y-2 ${
+                                    isArc
+                                      ? "border-zinc-200 bg-zinc-50 opacity-65"
+                                      : "border-zinc-200 bg-zinc-50/40"
                                   }`}
                                 >
-                                  {freq}
-                                </span>
-                              </div>
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <h3 className="text-xs font-bold text-zinc-900">{angle.theme}</h3>
+                                      {angle.is_fixed_series && (
+                                        <span className="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                          <CalendarClock className="h-2.5 w-2.5" />
+                                          Quadro Fixo
+                                        </span>
+                                      )}
+                                    </div>
+                                    {angle.objective && (
+                                      <p className="text-[11px] text-zinc-600 line-clamp-2">{angle.objective}</p>
+                                    )}
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                      {angle.journey_stage && (
+                                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                                          {JOURNEY_STAGES[angle.journey_stage]}
+                                        </span>
+                                      )}
+                                      {(angle.preferred_formats || []).map((f) => (
+                                        <span
+                                          key={f}
+                                          className="rounded bg-white border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600"
+                                        >
+                                          {f}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
 
-                              {theme.objective && (
-                                <p className="text-xs text-zinc-600 leading-relaxed line-clamp-3">
-                                  {theme.objective}
-                                </p>
-                              )}
-
-                              {theme.notes && (
-                                <p className="text-[11px] text-zinc-400 italic">
-                                  Obs: {theme.notes}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="pt-2 border-t border-zinc-200/60 flex items-center justify-between text-[11px]">
-                              {/* Formatos preferidos */}
-                              <div className="flex flex-wrap gap-1">
-                                {(theme.preferred_formats || []).slice(0, 2).map((fmt) => (
-                                  <span
-                                    key={fmt}
-                                    className="px-1.5 py-0.5 rounded bg-white text-zinc-600 border border-zinc-200 text-[10px]"
-                                  >
-                                    {fmt}
-                                  </span>
-                                ))}
-                                {(theme.preferred_formats || []).length > 2 && (
-                                  <span className="text-[10px] text-zinc-400">
-                                    +{(theme.preferred_formats || []).length - 2}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-1">
-                                <Link
-                                  href={`/prompt-creator?pillarId=${encodeURIComponent(pillar.id)}&themeId=${encodeURIComponent(theme.id)}`}
-                                  className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-semibold transition inline-flex items-center gap-1"
-                                  title="Ir para o Estúdio Criativo com este tema selecionado"
-                                >
-                                  Criar Post →
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingTheme(theme);
-                                    setThemePillarId(theme.pillar_id || pillar.id);
-                                    setThemeNameInput(theme.theme);
-                                    setThemeObjectiveInput(theme.objective || "");
-                                    setThemeNotesInput(theme.notes || "");
-                                    setThemeFormats(theme.preferred_formats || []);
-                                    setThemeFrequency(freq);
-                                    setThemeModalOpen(true);
-                                  }}
-                                  className="p-1 text-zinc-400 hover:text-zinc-700 transition"
-                                  title="Editar tema"
-                                >
-                                  <Edit2 className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleThemeArchive(theme)}
-                                  className="p-1 text-zinc-400 hover:text-amber-700 transition"
-                                  title={isArchived ? "Restaurar tema" : "Arquivar tema"}
-                                >
-                                  <Archive className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
+                                  <div className="flex items-center justify-end gap-1.5 border-t border-zinc-100 pt-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => openAngleModal(pillar.id, angle)}
+                                      className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-200/60"
+                                    >
+                                      Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleToggleThemeArchive(angle)}
+                                      className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:bg-zinc-200/60"
+                                    >
+                                      {isArc ? "Restaurar" : "Arquivar"}
+                                    </button>
+                                  </div>
+                                </article>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-
-            {/* Temas Órfãos (sem correspondência com pilares existentes) */}
-            {orphanThemes.length > 0 && (
-              <article className="rounded-2xl border border-amber-300 bg-amber-50/50 p-6 shadow-2xs space-y-4">
-                <header className="flex items-center justify-between border-b border-amber-200 pb-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-amber-950 flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 text-amber-600" />
-                      Temas Antigos Aguardando Associação de Pilar
-                    </h2>
-                    <p className="text-xs text-amber-800 mt-0.5">
-                      Estes temas históricos foram preservados integralmente. Edite-os para associar a um dos pilares acima.
-                    </p>
-                  </div>
-                </header>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {orphanThemes.map((theme) => (
-                    <div
-                      key={theme.id}
-                      className="p-4 rounded-xl border border-amber-200 bg-white shadow-2xs space-y-2 flex flex-col justify-between"
-                    >
-                      <div>
-                        <span className="text-[10px] font-bold uppercase text-amber-700 block mb-1">
-                          Pilar original: {theme.pillar_name}
-                        </span>
-                        <h3 className="font-bold text-xs text-zinc-900">{theme.theme}</h3>
-                        {theme.objective && (
-                          <p className="text-xs text-zinc-600 mt-1">{theme.objective}</p>
                         )}
-                      </div>
-                      <div className="pt-2 border-t border-zinc-100 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingTheme(theme);
-                            setThemePillarId(activePillars[0]?.id || "");
-                            setThemeNameInput(theme.theme);
-                            setThemeObjectiveInput(theme.objective || "");
-                            setThemeNotesInput(theme.notes || "");
-                            setThemeFormats(theme.preferred_formats || []);
-                            setThemeFrequency(normalizeFrequencyLevel(theme.frequency_per_month));
-                            setThemeModalOpen(true);
-                          }}
-                          className="px-3 py-1 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition"
-                        >
-                          Associar a Pilar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            )}
-
-            {/* Observações Editoriais Gerais */}
-            <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-3">
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-zinc-500" />
-                    Observações Editoriais Gerais & Combinados da Linha
-                  </h3>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    Regras práticas do dia a dia (cadência, captação, restrições visuais e CTA padrão) para redatores e designers.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <IdentityAiButton
-                    clientId={activeClientId}
-                    field="notes"
-                    draft={{ notes: generalNotes }}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition cursor-pointer"
-                    onApply={(val) => {
-                      setGeneralNotes(Array.isArray(val) ? val.join("\n") : val);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveGeneralNotes}
-                    disabled={savingNotes}
-                    className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-semibold hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer"
-                  >
-                    {savingNotes ? "Salvando..." : "Salvar Observações"}
-                  </button>
-                </div>
+                      </section>
+                    );
+                  })
+                )}
               </div>
-
-              <textarea
-                rows={4}
-                placeholder={"Ex:\n• Cadência: 3 posts/semana (Terça, Quinta e Sábado) + Stories diários\n• Captação: Gravações em bloco 1x/mês com uniforme e microfone\n• Restrições: Não expor pacientes/alunos sem termo de imagem\n• CTA padrão: Agendar avaliação via WhatsApp / link da bio"}
-                value={generalNotes}
-                onChange={(e) => setGeneralNotes(e.target.value)}
-                className="w-full px-3.5 py-3 text-xs sm:text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-zinc-900 resize-y leading-relaxed min-h-[110px]"
-              />
-            </section>
-          </div>
+            )}
+          />
         )}
+
+        {/* Observações Gerais */}
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-3">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-zinc-500" />
+            <h2 className="text-sm font-bold text-zinc-900">Observações Gerais da Linha Editorial</h2>
+          </div>
+          <textarea
+            rows={3}
+            value={generalNotes}
+            onChange={(e) => setGeneralNotes(e.target.value)}
+            placeholder="Notas estratégicas extras para o time de criação..."
+            className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-900"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingNotes}
+              onClick={() => void handleSaveGeneralNotes()}
+              className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+            >
+              {savingNotes ? "Salvando..." : "Salvar Observações"}
+            </button>
+          </div>
+        </section>
       </main>
 
-      {/* Modal Pilar */}
-      {pillarModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-              <h3 className="font-bold text-base text-zinc-950">
-                {editingPillar ? "Editar Pilar Editorial" : "Novo Pilar Editorial"}
-              </h3>
+      {/* Modal: Catálogo Global 48 Ângulos */}
+      <EditorialAnglesCatalogModal
+        open={catalogModalOpen}
+        onClose={() => setCatalogModalOpen(false)}
+        pillars={pillars}
+        activeLines={lines.filter((l) => l.is_active && !l.archived_at)}
+        captureProfile={direction.captureProfile}
+        busy={busy}
+        onActivateAngle={handleActivateCatalogAngle}
+      />
+
+      {/* Modal: Aplicar Estrutura Padrão (5 Pilares) + Migração Segura */}
+      {standardModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-zinc-950">
+              Aplicar Estrutura Padrão (5 Pilares · 30/30/20/10/10)
+            </h3>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Cria ou atualiza os 5 Pilares de Função (*Atração 30%, Educação e Autoridade 30%, Conexão e Marca 20%, Prova Social 10%, Conversão 10%*) com CTAs sugeridos.
+            </p>
+
+            {legacyNonStandardCount > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+                <p className="font-semibold">
+                  Detectamos {legacyNonStandardCount} pilar(es) antigo(s) fora do padrão.
+                </p>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={archiveLegacyPillars}
+                    onChange={(e) => setArchiveLegacyPillars(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Arquivar pilares antigos automaticamente (preserva 100% do histórico de posts e fecha a soma em 100%).
+                  </span>
+                </label>
+              </div>
+            )}
+
+            <label className="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={activateStarterAngles}
+                onChange={(e) => setActivateStarterAngles(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Pré-ativar automaticamente 15 Ângulos de Abordagem recomendados e compatíveis com o Perfil de Captação atual.
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
               <button
                 type="button"
-                onClick={() => setPillarModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700"
+                onClick={() => setStandardModalOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600"
               >
-                <X className="w-4 h-4" />
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleApplyStandardStructure()}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {busy ? "Aplicando..." : "Aplicar Agora"}
               </button>
             </div>
-
-            <form onSubmit={handleSavePillar} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                  Nome do Pilar *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Planejamento de Ambientes, Soluções Rápidas..."
-                  value={pillarNameInput}
-                  onChange={(e) => setPillarNameInput(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => setPillarModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-100"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 bg-zinc-900 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 transition disabled:opacity-50"
-                >
-                  Salvar Pilar
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
 
-      {/* Modal Tema */}
-      {themeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-              <h3 className="font-bold text-base text-zinc-950">
-                {editingTheme ? "Editar Tema Editorial" : "Novo Tema Editorial"}
-              </h3>
+      {/* Modal: Criar / Editar Pilar */}
+      {pillarModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4">
+          <form
+            onSubmit={handleSavePillar}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="text-base font-bold text-zinc-950">
+              {editingPillar ? "Editar Pilar Editorial" : "Novo Pilar Editorial"}
+            </h3>
+            <label className="block text-xs font-semibold text-zinc-700">
+              Nome do Pilar *
+              <input
+                required
+                value={pillarNameInput}
+                onChange={(e) => setPillarNameInput(e.target.value)}
+                className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block text-xs font-semibold text-zinc-700">
+                Função
+                <select
+                  value={pillarRoleInput}
+                  onChange={(e) => setPillarRoleInput(e.target.value as PillarFunctionRole)}
+                  className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                >
+                  <option value="ATRACAO">Atração</option>
+                  <option value="AUTORIDADE">Autoridade</option>
+                  <option value="CONEXAO">Conexão</option>
+                  <option value="PROVA_SOCIAL">Prova Social</option>
+                  <option value="CONVERSAO">Conversão</option>
+                  <option value="CUSTOM">Customizado</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-zinc-700">
+                Etapa do Funil
+                <select
+                  value={pillarFunnelInput}
+                  onChange={(e) => setPillarFunnelInput(e.target.value as FunnelStage)}
+                  className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                >
+                  {Object.entries(FUNNEL_STAGES).map(([k, label]) => (
+                    <option key={k} value={k}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-zinc-700">
+                Peso (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={pillarWeightInput}
+                  onChange={(e) => setPillarWeightInput(Number(e.target.value) || 0)}
+                  className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                />
+              </label>
+            </div>
+            <label className="block text-xs font-semibold text-zinc-700">
+              CTA Sugerido do Pilar
+              <input
+                value={pillarCtaInput}
+                onChange={(e) => setPillarCtaInput(e.target.value)}
+                placeholder="Ex.: Salve este post para consultar depois"
+                className="mt-1 block w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
               <button
                 type="button"
-                onClick={() => setThemeModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700"
+                onClick={() => setPillarModalOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600"
               >
-                <X className="w-4 h-4" />
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+              >
+                Salvar Pilar
               </button>
             </div>
+          </form>
+        </div>
+      )}
 
-            <form onSubmit={handleSaveTheme} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                  Pilar de Conteúdo *
-                </label>
+      {/* Modal: Criar / Editar Ângulo de Abordagem */}
+      {themeModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-zinc-950">
+              {editingTheme ? "Editar Ângulo de Abordagem" : "Novo Ângulo de Abordagem"}
+            </h3>
+            <form onSubmit={handleSaveTheme} className="space-y-3.5">
+              <label className="block text-xs font-semibold text-zinc-700">
+                Pilar *
                 <select
                   required
                   value={themePillarId}
                   onChange={(e) => setThemePillarId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
                 >
-                  <option value="">Selecione o pilar...</option>
+                  <option value="">Selecione...</option>
                   {activePillars.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
+                    <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
-              </div>
+              </label>
 
-              <div>
-                <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                  Nome do Tema *
-                </label>
+              <label className="block text-xs font-semibold text-zinc-700">
+                Nome do Ângulo de Abordagem *
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Como aproveitar uma cozinha pequena..."
+                  placeholder="Ex.: Mito vs. Verdade, Passo a Passo, Print Comentado..."
                   value={themeNameInput}
                   onChange={(e) => setThemeNameInput(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                  Objetivo Estratégico do Tema
-                </label>
+              <label className="block text-xs font-semibold text-zinc-700">
+                Objetivo / Como executar
                 <textarea
-                  rows={4}
-                  placeholder="Ex: Demonstrar soluções de marcenaria para otimização de espaços e gerar orçamentos..."
+                  rows={3}
                   value={themeObjectiveInput}
                   onChange={(e) => setThemeObjectiveInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900 resize-y min-h-[120px]"
+                  className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
                 />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-semibold text-zinc-700">
+                  Jornada / Consciência
+                  <select
+                    value={themeJourneyStage}
+                    onChange={(e) => setThemeJourneyStage(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
+                  >
+                    <option value="">Definir na pauta</option>
+                    {Object.entries(JOURNEY_STAGES).map(([k, label]) => (
+                      <option key={k} value={k}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold text-zinc-700">
+                  Frequência Mensal
+                  <select
+                    value={themeFrequency}
+                    onChange={(e) => setThemeFrequency(e.target.value as FrequencyLevel)}
+                    className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
+                  >
+                    <option value="Alta">Alta</option>
+                    <option value="Média">Média</option>
+                    <option value="Baixa">Baixa</option>
+                  </select>
+                </label>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                  Formatos Preferidos
-                </label>
+                <span className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  Formatos Compatíveis (Canais Ativos)
+                </span>
                 <div className="flex flex-wrap gap-2">
-                  {ALL_FORMAT_OPTIONS.map((fmt) => {
+                  {availableFormats.map((fmt) => {
                     const isSel = themeFormats.includes(fmt);
                     return (
                       <button
                         key={fmt}
                         type="button"
-                        onClick={() => {
+                        onClick={() =>
                           setThemeFormats((prev) =>
-                            isSel ? prev.filter((f) => f !== fmt) : [...prev, fmt]
-                          );
-                        }}
+                            isSel ? prev.filter((f) => f !== fmt) : [...prev, fmt],
+                          )
+                        }
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
                           isSel
-                            ? "bg-zinc-900 text-white border-zinc-400"
+                            ? "bg-zinc-900 text-white border-zinc-900"
                             : "bg-zinc-50 text-zinc-600 border-zinc-200"
                         }`}
                       >
@@ -897,37 +1010,49 @@ function EditorialContent() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                    Frequência Mensal
-                  </label>
-                  <select
-                    value={themeFrequency}
-                    onChange={(e) => setThemeFrequency(e.target.value as FrequencyLevel)}
-                    className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900"
-                  >
-                    <option value="Alta">Alta (semanal / recorrente)</option>
-                    <option value="Média">Média (quinzenal)</option>
-                    <option value="Baixa">Baixa (mensal / pontual)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-zinc-700 block mb-1">
-                    Notas / Observações
-                  </label>
+              {/* Quadro Fixo */}
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-800 cursor-pointer">
                   <input
-                    type="text"
-                    placeholder="Ex: Focar em vídeos verticais..."
-                    value={themeNotesInput}
-                    onChange={(e) => setThemeNotesInput(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-300 text-zinc-900"
+                    type="checkbox"
+                    checked={themeIsFixedSeries}
+                    onChange={(e) => setThemeIsFixedSeries(e.target.checked)}
                   />
-                </div>
+                  Marcar como Quadro Fixo recorrente na grade semanal
+                </label>
+                {themeIsFixedSeries && (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <input
+                      value={themeSeriesName}
+                      onChange={(e) => setThemeSeriesName(e.target.value)}
+                      placeholder="Nome do quadro (ex.: Quinta do Mito)"
+                      className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <select
+                      value={themeRecurrenceWeekday}
+                      onChange={(e) => setThemeRecurrenceWeekday(e.target.value)}
+                      className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Dia da semana...</option>
+                      {WEEKDAY_OPTIONS.map((d) => (
+                        <option key={d.value} value={d.value}>{d.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-100">
+              <label className="block text-xs font-semibold text-zinc-700">
+                Observações / Gancho exemplo
+                <input
+                  type="text"
+                  value={themeNotesInput}
+                  onChange={(e) => setThemeNotesInput(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-100">
                 <button
                   type="button"
                   onClick={() => setThemeModalOpen(false)}
@@ -938,9 +1063,9 @@ function EditorialContent() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 bg-zinc-900 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 transition disabled:opacity-50"
+                  className="px-4 py-2 bg-zinc-900 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 disabled:opacity-50"
                 >
-                  Salvar Tema
+                  Salvar Ângulo
                 </button>
               </div>
             </form>

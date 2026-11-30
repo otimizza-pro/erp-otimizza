@@ -101,6 +101,19 @@ export function ContentDeliveryPanel({ clientId, contentId }: { clientId: string
     {view && !state && !error && <p role="status" className="text-xs text-zinc-600">Carregando entrega…</p>}
     {view === "review" && state && (
       <div className="space-y-3">
+        {state.guardrails?.regulatoryRestrictions && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <strong>Restrição Regulatória:</strong> {state.guardrails.regulatoryRestrictions}
+          </div>
+        )}
+        {state.guardrails && state.guardrails.forbiddenMatches.length > 0 && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <strong>Palavras proibidas detectadas:</strong>{" "}
+            {state.guardrails.forbiddenMatches
+              .map(m => `${materialLabels[m.material]} (${m.terms.join(", ")})`)
+              .join(" · ")}
+          </div>
+        )}
         <p className="text-xs text-zinc-600">{state.ready ? "As versões atuais dos materiais estão aprovadas." : "Envie os materiais salvos para revisão interna."}</p>
         {state.materials.map(item => (
           <div key={item.key} className="space-y-2 rounded-lg border border-zinc-200 p-3">

@@ -39,6 +39,10 @@ export type DeliveryState = {
   ready: boolean;
   origin: { id: string; title: string } | null;
   derivatives: { id: string; title: string; format: string }[];
+  guardrails?: {
+    regulatoryRestrictions?: string;
+    forbiddenMatches: { material: Material; terms: string[] }[];
+  };
 };
 
 export const deliveryAction = z.discriminatedUnion("action", [

@@ -413,15 +413,6 @@ function EditorialContent() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setStandardModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              Aplicar 5 Pilares Editoriais
-            </button>
-
-            <button
-              type="button"
               onClick={() => setCatalogModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition cursor-pointer"
             >
@@ -436,23 +427,6 @@ function EditorialContent() {
             >
               <Sparkles className="w-3.5 h-3.5 text-zinc-600" />
               Planejar com IA
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setEditingPillar(null);
-                setPillarNameInput("");
-                setPillarRoleInput("CUSTOM");
-                setPillarFunnelInput("TOP");
-                setPillarWeightInput(20);
-                setPillarCtaInput("");
-                setPillarModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-zinc-950 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 transition shadow-2xs cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Novo Pilar
             </button>
           </div>
         </div>
@@ -588,25 +562,7 @@ function EditorialContent() {
             showArchived={showArchived}
             renderLayerView={() => (
               <div className="space-y-4">
-                {activePillars.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center space-y-3">
-                    <p className="text-sm font-semibold text-zinc-700">
-                      Nenhum pilar editorial configurado para {activeCompany.name}.
-                    </p>
-                    <p className="text-xs text-zinc-500">
-                      Aplique os 5 Pilares Editoriais (Atração, Educação/Autoridade, Conexão, Prova Social, Conversão) em 1 clique para começar.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStandardModalOpen(true)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      <Wand2 className="h-3.5 w-3.5" />
-                      Aplicar 5 Pilares Editoriais
-                    </button>
-                  </div>
-                ) : (
-                  activePillars.map((pillar) => {
+                {activePillars.map((pillar) => {
                     const resolvedRole =
                       pillar.function_role && pillar.function_role !== "CUSTOM"
                         ? pillar.function_role
@@ -685,36 +641,12 @@ function EditorialContent() {
                               <button
                                 type="button"
                                 onClick={() => openAngleModal(pillar.id)}
-                                className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                                className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 cursor-pointer"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                                 Novo Ângulo Personalizado
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPillar(pillar);
-                                setPillarNameInput(pillar.name);
-                                setPillarRoleInput(pillar.function_role || "CUSTOM");
-                                setPillarFunnelInput(pillar.funnel_stage || "TOP");
-                                setPillarWeightInput(pillar.weight_percent ?? 0);
-                                setPillarCtaInput(pillar.default_cta || "");
-                                setPillarModalOpen(true);
-                              }}
-                              className="rounded-xl border border-zinc-200 p-1.5 text-zinc-500 hover:bg-zinc-50"
-                              title="Editar Pilar"
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleTogglePillarArchive(pillar)}
-                              className="rounded-xl border border-zinc-200 p-1.5 text-zinc-500 hover:bg-zinc-50"
-                              title={pillar.archived_at ? "Restaurar" : "Arquivar"}
-                            >
-                              <Archive className="h-3.5 w-3.5" />
-                            </button>
                           </div>
                         </header>
 
@@ -913,8 +845,7 @@ function EditorialContent() {
                         )}
                       </section>
                     );
-                  })
-                )}
+                  })}
               </div>
             )}
           />

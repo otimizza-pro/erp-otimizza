@@ -113,7 +113,9 @@ export async function listPillarsAndLines(clientId: string): Promise<{
   const [pillarsRes, linesRes] = await Promise.all([
     query(
       `SELECT id, name FROM client_editorial_pillars 
-       WHERE client_id = $1 AND archived_at IS NULL 
+       WHERE client_id = $1
+         AND archived_at IS NULL
+         AND function_role IN ('ATRACAO', 'AUTORIDADE', 'CONEXAO', 'PROVA_SOCIAL', 'CONVERSAO')
        ORDER BY order_index ASC, name ASC`,
       [clientId]
     ),
@@ -123,7 +125,11 @@ export async function listPillarsAndLines(clientId: string): Promise<{
        JOIN client_editorial_pillars p
          ON (p.id = el.pillar_id OR (el.pillar_id IS NULL AND lower(trim(p.name)) = lower(trim(el.pillar_name))))
         AND p.client_id = el.client_id
-       WHERE el.client_id = $1 AND el.is_active = true AND el.archived_at IS NULL AND p.archived_at IS NULL
+       WHERE el.client_id = $1
+         AND el.is_active = true
+         AND el.archived_at IS NULL
+         AND p.archived_at IS NULL
+         AND p.function_role IN ('ATRACAO', 'AUTORIDADE', 'CONEXAO', 'PROVA_SOCIAL', 'CONVERSAO')
        ORDER BY p.order_index ASC, el.theme ASC`,
       [clientId]
     ),

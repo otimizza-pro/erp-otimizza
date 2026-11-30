@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as brainstormService from "@/modules/headlines/brainstorm-service";
 import { listDailyNewsAndTrends, listUpcomingSeasonalSources } from "@/modules/headlines/brainstorm-sources";
 import { buildWeeklyReview, getWeeklyReview } from "@/modules/headlines/brainstorm-weekly";
+import { ensureSystemEditorialPillarsForClient } from "@/modules/clients/system-editorial-pillars";
 
 export const maxDuration = 120;
 
@@ -49,6 +50,8 @@ export async function GET(request: NextRequest) {
     const pillarId = searchParams.get("pillarId") || undefined;
     const format = searchParams.get("format") || undefined;
     const status = searchParams.get("status") || undefined;
+
+    await ensureSystemEditorialPillarsForClient(validClientId);
 
     const [pillarsAndLines, macroAndMicro, ideas, inboxIdeas, rejectedIdeas, weeklyReview, upcomingSeasonalDates, newsAndTrends] = await Promise.all([
       brainstormService.listPillarsAndLines(validClientId),

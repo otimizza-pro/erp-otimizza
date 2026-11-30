@@ -5,6 +5,7 @@ import { deleteContract } from "@/modules/contracts/service";
 import { NotificationService } from "@/modules/notifications/service";
 import { normalizeDocument, validateCPF, validateCNPJ } from "@/shared/cpf-cnpj";
 import { BusinessSector, Client, CreateClientDTO, UpdateClientDTO } from "./types";
+import { ensureSystemEditorialPillarsForClient } from "./system-editorial-pillars";
 
 const VALID_SECTORS = new Set<BusinessSector>(["COMERCIO", "SERVICOS", "SAUDE"]);
 
@@ -293,6 +294,8 @@ export async function createClient(data: CreateClientDTO): Promise<Client> {
     return newClient;
   });
 
+  await ensureSystemEditorialPillarsForClient(createdClient.id).catch(() => {});
+
   await NotificationService.createSafeNotification({
     title: "Novo cliente cadastrado",
     message: `${createdClient.tradeName || createdClient.name} foi adicionado à base de clientes ativos.`,
@@ -449,6 +452,7 @@ export async function archiveClient(id: string): Promise<Client> {
     ["clients", id, "UPDATE", JSON.stringify({ action: "ARCHIVE" })]
   );
   const archived = mapClientRow(res.rows[0]);
+
   await NotificationService.createSafeNotification({
     title: "Cliente arquivado",
     message: `${archived.tradeName || archived.name} foi movido para o arquivo de ex-clientes.`,

@@ -535,7 +535,7 @@ export function AppShell({ children, activeSection }: AppShellProps) {
     if (!item.read) {
       setNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
       setUnreadCount((c) => Math.max(0, c - 1));
-      fetch(`/api/notifications/${item.id}/read`, { method: "POST" }).catch(() => {});
+      await fetch(`/api/notifications/${item.id}/read`, { method: "POST" }).catch(() => {});
     }
     setNotificationsOpen(false);
     if (item.linkUrl) {
@@ -1150,13 +1150,13 @@ export function AppShell({ children, activeSection }: AppShellProps) {
                               <button
                                 type="button"
                                 title="Marcar como lida"
-                                onClick={(e) => {
+                                onClick={async (e) => {
                                   e.stopPropagation();
                                   setNotifications((prev) =>
                                     prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
                                   );
                                   setUnreadCount((c) => Math.max(0, c - 1));
-                                  fetch(`/api/notifications/${item.id}/read`, { method: "POST" }).catch(() => {});
+                                  await fetch(`/api/notifications/${item.id}/read`, { method: "POST" }).catch(() => {});
                                 }}
                                 className="p-1 rounded text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 transition-colors shrink-0 cursor-pointer"
                               >

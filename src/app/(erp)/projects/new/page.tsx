@@ -46,7 +46,9 @@ function formatShortBrDate(isoDate: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0].slice(2)}`;
 }
 
-function buildSocialMediaProjectName(params: {
+function buildAutoProjectName(params: {
+  isSocialMedia: boolean;
+  templateName?: string;
   clientName: string;
   dateMode: "CUSTOM" | "MONTH";
   selectedMonth: string;
@@ -62,7 +64,11 @@ function buildSocialMediaProjectName(params: {
     periodLabel = `${formatShortBrDate(params.startDate)} - ${formatShortBrDate(params.dueDate)}`;
   }
 
-  return ["Social Media", periodLabel, params.clientName.trim()].filter(Boolean).join(" - ");
+  const prefix = params.isSocialMedia
+    ? "Social Media"
+    : params.templateName || "Projeto Operacional";
+
+  return [prefix, periodLabel, params.clientName.trim()].filter(Boolean).join(" - ");
 }
 import { INTERNAL_COMPANY_ID } from "@/modules/clients/internal-company";
 
@@ -75,6 +81,7 @@ function NewProjectFormContent() {
   const [name, setName] = useState<string>("");
   const [nameManuallyEdited, setNameManuallyEdited] = useState<boolean>(false);
   const [description, setDescription] = useState<string>("");
+  const [descriptionManuallyEdited, setDescriptionManuallyEdited] = useState<boolean>(false);
   const [projectType, setProjectType] = useState<ProjectType>("STANDALONE");
   const [isOnboardingMode, setIsOnboardingMode] = useState<boolean>(() => searchParams.get("onboarding") === "1");
   const [clientId, setClientId] = useState<string>(initialClientId);
@@ -276,15 +283,15 @@ function NewProjectFormContent() {
     const tmpl = templates.find((t) => t.id === tmplId);
     if (tmpl) {
       const isSocial = isEditorialTemplate(tmpl.code, tmpl.name);
-      if (!isSocial && !name) setName(tmpl.name);
-      if (!description) setDescription(tmpl.description || "");
+      if (!descriptionManuallyEdited) setDescription(tmpl.description || "");
       if (tmpl.estimatedHours > 0) setEstimatedHours(tmpl.estimatedHours);
 
-      if (!isSocial || dateMode !== "MONTH") {
+      if (dateMode !== "MONTH") {
         const d = new Date(startDate);
         d.setDate(d.getDate() + (tmpl.estimatedDays || 30));
         setDueDate(d.toISOString().substring(0, 10));
       }
+      void isSocial;
     }
   };
 
@@ -300,15 +307,18 @@ function NewProjectFormContent() {
   }, [isSocialMediaTemplate]);
 
   useEffect(() => {
-    if (!isSocialMediaTemplate || nameManuallyEdited) return;
+    if (nameManuallyEdited) return;
     const selectedClient = clients.find((c) => c.id === clientId);
     const rawName = selectedClient?.name || "";
     const shortClientName =
       clientId === INTERNAL_COMPANY_ID
         ? "Otimizza Growth"
         : rawName.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    const selectedTemplate = templates.find((t) => t.id === templateId);
     setName(
-      buildSocialMediaProjectName({
+      buildAutoProjectName({
+        isSocialMedia: isSocialMediaTemplate,
+        templateName: selectedTemplate?.name,
         clientName: shortClientName,
         dateMode,
         selectedMonth,
@@ -316,7 +326,7 @@ function NewProjectFormContent() {
         dueDate,
       }),
     );
-  }, [isSocialMediaTemplate, nameManuallyEdited, clients, clientId, dateMode, selectedMonth, startDate, dueDate]);
+  }, [isSocialMediaTemplate, templateId, templates, nameManuallyEdited, clients, clientId, dateMode, selectedMonth, startDate, dueDate]);
 
   const calculateDate = (baseDateStr: string, daysToAdd: number) => {
     if (!baseDateStr) return "-";
@@ -651,7 +661,10 @@ function NewProjectFormContent() {
             <textarea
               rows={3}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescriptionManuallyEdited(true);
+                setDescription(e.target.value);
+              }}
               placeholder="Descreva o escopo da entrega, objetivos e alinhamentos..."
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-zinc-300"
             />

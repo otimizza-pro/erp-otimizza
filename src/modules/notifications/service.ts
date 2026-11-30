@@ -102,8 +102,7 @@ export class NotificationService {
            message = EXCLUDED.message,
            severity = EXCLUDED.severity,
            link_url = EXCLUDED.link_url,
-           metadata = EXCLUDED.metadata,
-           resolved_at = NULL
+           metadata = EXCLUDED.metadata
          RETURNING id, title, message, type, severity, category, link_url, read,
                    dedup_key, entity_type, entity_id, resolved_at, metadata, created_at`,
         [
@@ -176,7 +175,7 @@ export class NotificationService {
   }): Promise<NotificationRecord[]> {
     const pool = getDbPool();
     const limit = Math.min(Math.max(Number(options?.limit || 30), 1), 100);
-    const conditions: string[] = [];
+    const conditions: string[] = ["resolved_at IS NULL"];
     const params: unknown[] = [];
 
     if (options?.unreadOnly) {
@@ -221,14 +220,26 @@ export class NotificationService {
 
   static async clearReadNotifications(): Promise<number> {
     const pool = getDbPool();
-    const res = await pool.query(
-      `DELETE FROM system_notifications WHERE read = true`
-    );
-    return res.rowCount ?? 0;
+    const [dismissedRes, deletedRes] = await Promise.all([
+      pool.query(
+        `UPDATE system_notifications
+         SET resolved_at = COALESCE(resolved_at, NOW())
+         WHERE read = true AND dedup_key IS NOT NULL AND resolved_at IS NULL`
+      ),
+      pool.query(
+        `DELETE FROM system_notifications WHERE read = true AND dedup_key IS NULL`
+      ),
+    ]);
+    return (dismissedRes.rowCount ?? 0) + (deletedRes.rowCount ?? 0);
   }
 
   static async deleteNotification(id: string): Promise<boolean> {
     const pool = getDbPool();
+    const dismissed = await pool.query(
+      `UPDATE system_notifications SET resolved_at = COALESCE(resolved_at, NOW()), read = true WHERE id = $1 AND dedup_key IS NOT NULL`,
+      [id]
+    );
+    if ((dismissed.rowCount ?? 0) > 0) return true;
     const res = await pool.query(`DELETE FROM system_notifications WHERE id = $1`, [id]);
     return (res.rowCount ?? 0) > 0;
   }
@@ -236,7 +247,7 @@ export class NotificationService {
   static async getUnreadCount(): Promise<number> {
     const pool = getDbPool();
     const res = await pool.query<{ count: string }>(
-      `SELECT COUNT(*) as count FROM system_notifications WHERE read = false`
+      `SELECT COUNT(*) as count FROM system_notifications WHERE read = false AND resolved_at IS NULL`
     );
     return parseInt(res.rows[0]?.count || "0", 10);
   }

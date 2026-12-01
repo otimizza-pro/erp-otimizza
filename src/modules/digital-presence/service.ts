@@ -117,6 +117,12 @@ export async function generatePresence(input: CreationInput) {
     temperature,
     reasoningEffort: "low",
     maxTokens: wantsHtml ? 11000 : 7000,
+    telemetry: {
+      feature: "digital_presence",
+      operation: `${input.area}:${output}`,
+      roleKey: isAds ? "ads" : "web",
+      clientId: input.clientId,
+    },
     messages: [
       { role: "system", content: systemInstructions },
       {

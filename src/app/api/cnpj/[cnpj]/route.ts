@@ -203,6 +203,11 @@ Retorne apenas o rótulo, em uma linha, 4 a 6 palavras, conforme as regras.`;
           model: strategyModel(),
           temperature: 0.2,
           maxTokens: 120,
+          telemetry: {
+            feature: "cnpj",
+            operation: "categorize_cnae",
+            roleKey: "strategy",
+          },
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: userPrompt },

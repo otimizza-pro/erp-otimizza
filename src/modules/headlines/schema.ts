@@ -32,6 +32,8 @@ export const briefSchema = z.object({
   audience:text,offer:text,goal:text,pain:text,desire:text,value:text,differential:text,bigIdea:text,
   awareness:z.string().max(200).default("Pedir recomendação"),funnel:z.enum(["TOP","MIDDLE","BOTTOM","AFTER_SALE"]).default("TOP"),journey:z.enum(["DISCOVERY","PROBLEM","CONSIDERATION","DECISION","RETENTION"]).default("DISCOVERY"),
   speaker:text,voice:text,themeId:z.string().uuid().or(z.literal("")).default(""),
+  macroTopicId:z.string().uuid().nullable().optional(),
+  microTopicId:z.string().uuid().nullable().optional(),
   channel:z.string().max(100).default("Instagram"),placement:z.string().max(100).default("Feed"),format:z.enum(["Estático","Reels","Carrossel","Stories","Pesquisa","Landing page"]).default("Estático"),
   structures:z.array(z.string().max(100)).max(50).default([]),angles:z.array(z.string().max(100)).max(40).default([]),triggers:z.array(z.string().max(100)).max(40).default([]),
   tone:text,length:z.enum(["Curta","Média","Contextualizada"]).default("Curta"),maxCharacters:z.number().int().min(10).max(2000).default(120),
@@ -46,10 +48,18 @@ export function sameBrief(left:unknown,right:unknown){return JSON.stringify(brie
 export function missingBrief(b:HeadlineBrief) {
   return [!b.audience&&"Público",!b.offer&&"Oferta/serviço",!b.goal&&"Objetivo",!b.pain&&!b.desire&&"Dor ou desejo",!b.bigIdea&&"Ideia central",!b.channel&&"Canal"].filter(Boolean) as string[];
 }
-const score=z.object({score:z.number().min(0).max(5),reason:z.string().max(500)});
+const score = z.object({
+  score: z.number().min(0).max(5),
+  reason: z.string().max(500).transform((v) => (v.length > 80 ? `${v.slice(0, 79).trimEnd()}…` : v)),
+});
 const optionalList=z.preprocess(value=>value==null?[]:typeof value==='string'?(value.trim()?[value]:[]):value,z.array(z.string().max(1000)).max(10));
 export const candidateSchema = z.object({headline:z.string().trim().min(1).max(2000),subheadline:z.string().trim().max(4000).default(""),structure:z.string().max(100),angle:z.string().max(100),triggers:z.array(z.string().max(100)).max(10),rationale:z.string().max(1200),evidence:optionalList,warnings:optionalList,scores:z.object({clarity:score,relevance:score,specificity:score,attention:score,congruence:score}).optional()});
 export type CandidateText = z.infer<typeof candidateSchema>;
+export function isValidCandidate(v: CandidateText, b: HeadlineBrief): boolean {
+  if (v.headline.length > b.maxCharacters) return false;
+  if (["Estático", "Landing page"].includes(b.format) && !v.subheadline) return false;
+  return true;
+}
 export function validateCandidates(raw:unknown,b:HeadlineBrief) {
   const values=z.array(candidateSchema).length(4).parse(raw);
   if(new Set(values.map(v=>v.headline.toLocaleLowerCase().replace(/\s+/g," "))).size!==4)throw new Error("A IA repetiu headlines na mesma resposta.");

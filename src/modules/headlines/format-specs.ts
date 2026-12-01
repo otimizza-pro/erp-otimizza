@@ -1,3 +1,5 @@
+import type { CaptureProfile } from "@/modules/clients/editorial-angles-catalog";
+
 export type ContentChannelMode = "SOCIAL_MEDIA" | "ADS";
 
 export type WriterFormatKey =
@@ -8,11 +10,103 @@ export type WriterFormatKey =
   | "META_ADS"
   | "GOOGLE_ADS";
 
+export const REELS_CATEGORY_IDS = [
+  "TALKING_HEAD",
+  "VOICE_OVER",
+  "TELA_VERDE_REACT",
+  "VOX_POP",
+  "B_ROLL_MUDO",
+  "ASMR",
+  "MOTION_INFOGRAFICO",
+] as const;
+
+export type ReelsCategoryId = (typeof REELS_CATEGORY_IDS)[number];
+export type ReelsWritingNature = "INTEGRAL_SPEECH" | "OPEN_SCRIPT" | "SENSORY_VISUAL";
+export type ReelsStage = "SCRIPT_TEXT" | "PRODUCTION_BREAKDOWN";
+
+export interface ReelsCategoryMeta {
+  id: ReelsCategoryId;
+  label: string;
+  groupLabel: string;
+  nature: ReelsWritingNature;
+  natureLabel: string;
+  requirementNote: string;
+  description: string;
+}
+
+export const REELS_CATEGORIES: ReelsCategoryMeta[] = [
+  {
+    id: "TALKING_HEAD",
+    label: "Talking Head / Fala Direta & Autoridade",
+    groupLabel: "1. Fala direta e autoridade",
+    nature: "INTEGRAL_SPEECH",
+    natureLabel: "Fala integral",
+    requirementNote: "Exige pessoa em câmera e gravação de vídeo.",
+    description: "Cabeça falante, câmera lateral, walk & talk, explicação no quadro/tablet ou depoimento.",
+  },
+  {
+    id: "VOICE_OVER",
+    label: "Voice-over / Narração em Off + B-roll",
+    groupLabel: "3. Narrativos / 5. Demonstrativos",
+    nature: "INTEGRAL_SPEECH",
+    natureLabel: "Fala integral",
+    requirementNote: "Exige gravação de voz/áudio + acervo ou B-rolls captáveis.",
+    description: "Narração gravada separadamente sobre bastidores, gravação de tela ou cenas cotidianas.",
+  },
+  {
+    id: "TELA_VERDE_REACT",
+    label: "Tela Verde (React) / Remix / Comentário",
+    groupLabel: "6. Edição e recursos da plataforma",
+    nature: "OPEN_SCRIPT",
+    natureLabel: "Roteiro aberto",
+    requirementNote: "Exige pessoa em câmera + print, notícia ou material de apoio.",
+    description: "Criador recortado reagindo a print, gráfico, comentário ou vídeo com condução espontânea.",
+  },
+  {
+    id: "VOX_POP",
+    label: "Vox Pop / Entrevista Rápida / Bate-papo",
+    groupLabel: "2. Dinâmicos e de interação",
+    nature: "OPEN_SCRIPT",
+    natureLabel: "Roteiro aberto",
+    requirementNote: "Exige gravação externa com pessoas e cadência ativa.",
+    description: "Entrevista rápida com microfone, mesa redonda ou desafio ao vivo com perguntas-guia.",
+  },
+  {
+    id: "B_ROLL_MUDO",
+    label: "B-Roll com Texto na Tela / Mini-vlog / Timelapse",
+    groupLabel: "4. Visuais e sensoriais",
+    nature: "SENSORY_VISUAL",
+    natureLabel: "Texto / sensorial",
+    requirementNote: "Exige acervo de vídeo próprio ou B-roll simples captável.",
+    description: "Clipes curtos de rotina ou processo conduzidos por frases fortes na tela e ritmo musical.",
+  },
+  {
+    id: "ASMR",
+    label: "ASMR / Som Ambiente / Unboxing Sensorial",
+    groupLabel: "4. Visuais e sensoriais",
+    nature: "SENSORY_VISUAL",
+    natureLabel: "Texto / sensorial",
+    requirementNote: "Exige captação de som ambiente e cena sensorial real do nicho.",
+    description: "Planos fechados de textura/execução conduzidos pelos sons reais do processo e texto mínimo.",
+  },
+  {
+    id: "MOTION_INFOGRAFICO",
+    label: "Motion Design / Tipografia Cinética / Infográfico",
+    groupLabel: "7. Animação e design (Sem aparecer)",
+    nature: "SENSORY_VISUAL",
+    natureLabel: "Texto / sensorial",
+    requirementNote: "Sem captação de pessoas — viável até para perfil SEM_VIDEO.",
+    description: "Animação gráfica, tipografia cinética, carrossel ou dados animados sem depender de gravação.",
+  },
+];
+
 export interface FormatSpecsConfig {
   contentMode: ContentChannelMode;
   // Reels / Vídeo
   reelsDuration: string;
+  reelsDurationTarget: number;
   reelsStyle: string;
+  reelsCategory: ReelsCategoryId;
   reelsIncludeOnScreen: boolean;
   reelsIncludeBroll: boolean;
   reelsIncludeDeliveryNotes: boolean;
@@ -45,7 +139,9 @@ export interface FormatSpecsConfig {
 export const DEFAULT_FORMAT_SPECS: FormatSpecsConfig = {
   contentMode: "SOCIAL_MEDIA",
   reelsDuration: "30 a 45 segundos (Alta Retenção)",
+  reelsDurationTarget: 45,
   reelsStyle: "Falando para câmera (Talking Head)",
+  reelsCategory: "TALKING_HEAD",
   reelsIncludeOnScreen: true,
   reelsIncludeBroll: true,
   reelsIncludeDeliveryNotes: true,
@@ -167,20 +263,151 @@ export const DEFAULT_CTAS = [
   "Salve este post para consultar com sua equipe",
 ] as const;
 
+export function parseReelsDurationSeconds(raw?: string | number | null): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 10 && raw <= 180) {
+    return Math.round(raw);
+  }
+  const text = String(raw || "");
+  const matches = Array.from(text.matchAll(/\b(\d{2,3})\b/g)).map((m) => Number(m[1]));
+  if (matches.length > 0) {
+    const target = matches[matches.length - 1];
+    if (target >= 15 && target <= 180) return target;
+  }
+  return 45;
+}
+
+export function isReelsCategoryEligible(
+  category: ReelsCategoryId,
+  captureProfile?: Partial<CaptureProfile> | Record<string, unknown> | null,
+): boolean {
+  if (!captureProfile || typeof captureProfile !== "object") return true;
+  const cp = captureProfile as Partial<CaptureProfile>;
+  const videoSources = Array.isArray(cp.videoSources) ? cp.videoSources : [];
+  const videoStyles = Array.isArray(cp.videoStyles) ? cp.videoStyles : [];
+  const photoAssets = Array.isArray(cp.photoAssets) ? cp.photoAssets : [];
+  const people = Array.isArray(cp.featuredPeople) ? cp.featuredPeople : [];
+  const archiveLevel = cp.archiveLevel || "MEDIO";
+  const recordingCadence = String(cp.recordingCadence || "");
+
+  const hasSignal =
+    videoSources.length > 0 ||
+    videoStyles.length > 0 ||
+    photoAssets.length > 0 ||
+    people.length > 0 ||
+    recordingCadence === "Não grava";
+  if (!hasSignal) return true;
+
+  const noVideo =
+    (videoSources.includes("SEM_VIDEO") && videoSources.length === 1) ||
+    recordingCadence === "Não grava";
+
+  const hasPersonCamera =
+    !noVideo &&
+    (people.some((p) => Boolean(p?.recordsTalkingVideo)) ||
+      videoStyles.includes("PROFISSIONAL_FALANDO"));
+
+  const hasVoiceAudio =
+    !noVideo &&
+    (hasPersonCamera ||
+      people.some((p) => Boolean(p?.recordsVoiceOnly)) ||
+      videoStyles.includes("APENAS_VOZ"));
+
+  const hasCaptureOrArchive =
+    !noVideo &&
+    (videoSources.some((s) =>
+      ["PRESENCIAL_EQUIPE", "CLIENTE_ENVIA", "HIBRIDO", "ACERVO_BRUTO"].includes(s),
+    ) ||
+      videoStyles.includes("BROLL_MUDO") ||
+      videoStyles.includes("MAOS_NA_MASSA") ||
+      archiveLevel !== "BAIXO");
+
+  switch (category) {
+    case "MOTION_INFOGRAFICO":
+      return true;
+    case "TALKING_HEAD":
+    case "TELA_VERDE_REACT":
+      return hasPersonCamera;
+    case "VOICE_OVER":
+      return hasVoiceAudio && (hasCaptureOrArchive || photoAssets.length > 0);
+    case "VOX_POP":
+      return (
+        !noVideo &&
+        recordingCadence !== "Não grava" &&
+        (videoSources.includes("PRESENCIAL_EQUIPE") ||
+          videoSources.includes("HIBRIDO") ||
+          videoStyles.includes("BATE_PAPO") ||
+          hasPersonCamera)
+      );
+    case "B_ROLL_MUDO":
+      return hasCaptureOrArchive;
+    case "ASMR":
+      return (
+        !noVideo &&
+        (videoStyles.includes("MAOS_NA_MASSA") ||
+          videoStyles.includes("BROLL_MUDO") ||
+          hasCaptureOrArchive)
+      );
+  }
+}
+
+export function getEligibleReelsCategories(
+  captureProfile?: Partial<CaptureProfile> | Record<string, unknown> | null,
+): ReelsCategoryMeta[] {
+  const list = REELS_CATEGORIES.filter((c) => isReelsCategoryEligible(c.id, captureProfile));
+  return list.length ? list : [REELS_CATEGORIES[REELS_CATEGORIES.length - 1]];
+}
+
+export function resolveLegacyReelsCategory(
+  rawStyle?: string | null,
+  captureProfile?: Partial<CaptureProfile> | Record<string, unknown> | null,
+): ReelsCategoryId {
+  const s = String(rawStyle || "").trim().toUpperCase();
+  let candidate: ReelsCategoryId = "TALKING_HEAD";
+  if (REELS_CATEGORY_IDS.includes(s as ReelsCategoryId)) {
+    candidate = s as ReelsCategoryId;
+  } else if (s.includes("OFF") || s.includes("VOICE") || s.includes("TELA") || s.includes("SCREEN")) {
+    candidate = "VOICE_OVER";
+  } else if (s.includes("VERDE") || s.includes("REACT") || s.includes("REMIX")) {
+    candidate = "TELA_VERDE_REACT";
+  } else if (s.includes("VOX") || s.includes("ENTREVISTA") || s.includes("PERGUNTA") || s.includes("BATE-PAPO")) {
+    candidate = "VOX_POP";
+  } else if (s.includes("B-ROLL") || s.includes("BROLL") || s.includes("TIMELAPSE") || s.includes("VLOG")) {
+    candidate = "B_ROLL_MUDO";
+  } else if (s.includes("ASMR") || s.includes("UNBOXING")) {
+    candidate = "ASMR";
+  } else if (s.includes("MOTION") || s.includes("INFOGRAF") || s.includes("ANIMAD")) {
+    candidate = "MOTION_INFOGRAFICO";
+  }
+
+  const eligible = getEligibleReelsCategories(captureProfile);
+  if (eligible.some((c) => c.id === candidate)) return candidate;
+  return eligible[0].id;
+}
+
 export function parseFormatSpecs(raw: unknown): FormatSpecsConfig {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_FORMAT_SPECS };
   const record = raw as Record<string, unknown>;
   const numSlides = Number(record.carouselSlides);
+  const reelsDuration =
+    typeof record.reelsDuration === "string" && record.reelsDuration.trim()
+      ? record.reelsDuration
+      : DEFAULT_FORMAT_SPECS.reelsDuration;
+  const rawCategory =
+    typeof record.reelsCategory === "string" ? record.reelsCategory.trim().toUpperCase() : "";
+  const reelsStyle =
+    typeof record.reelsStyle === "string" && record.reelsStyle.trim()
+      ? record.reelsStyle
+      : DEFAULT_FORMAT_SPECS.reelsStyle;
   return {
     contentMode: record.contentMode === "ADS" ? "ADS" : "SOCIAL_MEDIA",
-    reelsDuration:
-      typeof record.reelsDuration === "string" && record.reelsDuration.trim()
-        ? record.reelsDuration
-        : DEFAULT_FORMAT_SPECS.reelsDuration,
-    reelsStyle:
-      typeof record.reelsStyle === "string" && record.reelsStyle.trim()
-        ? record.reelsStyle
-        : DEFAULT_FORMAT_SPECS.reelsStyle,
+    reelsDuration,
+    reelsDurationTarget: parseReelsDurationSeconds(
+      typeof record.reelsDurationTarget === "number" ? record.reelsDurationTarget : reelsDuration,
+    ),
+    reelsStyle,
+    reelsCategory: REELS_CATEGORY_IDS.includes(rawCategory as ReelsCategoryId)
+      ? (rawCategory as ReelsCategoryId)
+      : resolveLegacyReelsCategory(reelsStyle),
     reelsIncludeOnScreen:
       typeof record.reelsIncludeOnScreen === "boolean"
         ? record.reelsIncludeOnScreen
@@ -293,14 +520,14 @@ export function writerFormatToCalendarFormat(fmt: WriterFormatKey): string {
 export function buildTechnicalFormatPromptLines(format: WriterFormatKey, specs: FormatSpecsConfig): string[] {
   const lines: string[] = [];
   if (format === "REELS") {
-    lines.push(`• Duração estimada do vídeo: ${specs.reelsDuration}.`);
-    lines.push(`• Estilo de gravação: ${specs.reelsStyle}.`);
-    lines.push("• Regra do Fluxo Contínuo: Escreva primeiro o [FIO CONDUTOR / HISTÓRIA CORRIDA] (conversa fluida e humana) e só depois decupe nos tempos com marcações [entre colchetes].");
-    lines.push("• Teste da Leitura em Voz Alta: Frases com ritmo de respiração natural e conectivos falados ('e aí', 'só que', 'na prática', 'o ponto é que').");
-    lines.push("• Crie DUAS OPÇÕES DISTINTAS E COMPLETAS de roteiro (Opção 1: Ângulo Direto/Confrontacional; Opção 2: Ângulo Narrativo/Bastidores).");
-    if (specs.reelsIncludeOnScreen) lines.push("• Inclua indicações claras de [TEXTO NA TELA] (lettering) sincronizado com a fala.");
-    if (specs.reelsIncludeBroll) lines.push("• Inclua sugestões de cortes de cena e B-rolls visuais a cada 3 a 5 segundos.");
-    if (specs.reelsIncludeDeliveryNotes) lines.push("• Inclua instruções de entonação e linguagem corporal para quem vai gravar.");
+    const catMeta = REELS_CATEGORIES.find((c) => c.id === specs.reelsCategory);
+    lines.push(`• Duração estimada do vídeo: ${specs.reelsDuration} (limite alvo: ${specs.reelsDurationTarget}s).`);
+    lines.push(`• Categoria de Reels: ${catMeta ? `${catMeta.label} (${catMeta.natureLabel})` : specs.reelsStyle}.`);
+    lines.push("• Estrutura narrativa em 4 blocos: Gancho (0–3s) -> Ponte (3–8s) -> Desenvolvimento -> Fechamento + CTA.");
+    lines.push("• Fluxo em 2 etapas: Etapa 1 aprova o texto/guia corrido puro; Etapa 2 gera a decupagem técnica com tempos e cenas sobre o texto aprovado.");
+    if (specs.reelsIncludeOnScreen) lines.push("• Etapa 2: incluir indicações de [Texto na tela] derivado do texto aprovado.");
+    if (specs.reelsIncludeBroll) lines.push("• Etapa 2: incluir sugestões funcionais de Cena / B-roll compatíveis com o perfil de captação.");
+    if (specs.reelsIncludeDeliveryNotes) lines.push("• Etapa 2: incluir guia de gravação/edição (tom, energia, enquadramento funcional).");
   } else if (format === "CAPTION") {
     lines.push(`• Extensão da legenda: ${specs.captionLength}.`);
     lines.push(`• Estrutura de copy: ${specs.captionStructure}.`);

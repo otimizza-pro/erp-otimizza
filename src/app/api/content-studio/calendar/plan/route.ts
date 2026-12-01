@@ -341,6 +341,12 @@ export async function POST(request: Request) {
         temperature: 0.4,
         reasoningEffort: "low",
         maxTokens: Math.min(48000, Math.max(6000, remaining * 2400)),
+        telemetry: {
+          feature: "calendar_plan",
+          operation: "plan_month",
+          roleKey: "strategy",
+          clientId: data.clientId,
+        },
         messages: [
           { role: "system", content: buildCalendarPlanSystemPrompt(remaining) },
           { role: "user", content: buildUserPayload(remaining, unifiedScheduled) },
@@ -365,6 +371,12 @@ export async function POST(request: Request) {
             temperature: 0.4,
             reasoningEffort: "low",
             maxTokens: Math.min(24000, Math.max(4000, missing * 2400)),
+            telemetry: {
+              feature: "calendar_plan",
+              operation: "plan_month_retry",
+              roleKey: "strategy",
+              clientId: data.clientId,
+            },
             messages: [
               { role: "system", content: buildCalendarPlanSystemPrompt(missing) },
               {

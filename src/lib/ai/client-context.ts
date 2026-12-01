@@ -3,6 +3,7 @@ import {CommunicationProfile,CommunicationProfileSchema,ContentCommunicationChoi
 import {z} from "zod";
 import {query} from "@/lib/db/pool";
 import {AiGenerationError} from "./openrouter";
+import {refreshAiModelOverrides} from "./model-settings";
 const uuid=z.string().uuid();
 const pick=(row:Record<string,unknown>|undefined,keys:string[])=>Object.fromEntries(keys.filter(k=>row?.[k]!==null&&row?.[k]!==undefined&&row?.[k]!=="").map(k=>[k,row![k]]));
 export interface AiClientContext {communicationProfile?:CommunicationProfile;currentContent?:{speaker?:string;audience?:string;voice?:string};companyId:string;company:Record<string,unknown>;identity:Record<string,unknown>;audiences:Record<string,unknown>[];brandVoice:Record<string,unknown>;editorialPillars?:Record<string,unknown>[];editorialLines:Record<string,unknown>[];macroTopics?:Record<string,unknown>[];microTopics?:Record<string,unknown>[];catalogItems?:Record<string,unknown>[];sources:string[];missing:string[];}
@@ -10,6 +11,7 @@ export async function loadAiClientContext(companyId:string):Promise<AiClientCont
  if(companyId==="otimizza")companyId=INTERNAL_COMPANY_ID;
  if(!uuid.safeParse(companyId).success)throw new AiGenerationError("AI_CLIENT_REQUIRED","Selecione uma empresa válida antes de gerar conteúdo.",400);
  try{
+ await refreshAiModelOverrides();
  const [clients,identities,audiences,presets,pillars,editorial,macroTopics,microTopics,catalog]=await Promise.all([
  query("SELECT id,name,trade_name,city,state,business_sector FROM clients WHERE id=$1",[companyId]),
  query("SELECT communication_profile,value_proposition,market_niche,archetype,secondary_archetype,tone_of_voice,brand_context,target_audiences,pain_points,differentials,forbidden_words,mandatory_terms,default_ctas,instagram_handle,website_url,whatsapp_cta,notes,commercial_profile,brand_history,core_promise,sales_objections,cycle_objective,brand_defends,brand_criticizes,tone_sliders,regulatory_restrictions,active_channels,visual_guidelines,capture_profile,moment_openness,format_guidelines FROM client_identities WHERE client_id=$1",[companyId]),

@@ -106,6 +106,31 @@ export default function SettingsPage() {
   const [agencyCurrency, setAgencyCurrency] = useState("BRL");
   const [savedAgencyMsg, setSavedAgencyMsg] = useState(false);
   const [savingAgency, setSavingAgency] = useState(false);
+
+  // AI Models (OpenRouter overrides persisted in erp_settings)
+  type AiModelsForm = {
+    strategyModel: string;
+    contentModel: string;
+    adsModel: string;
+    webModel: string;
+    autoRouterModel: string;
+    teamA: [string, string, string, string];
+    teamB: [string, string, string, string];
+  };
+  const emptyAiForm: AiModelsForm = {
+    strategyModel: "",
+    contentModel: "",
+    adsModel: "",
+    webModel: "",
+    autoRouterModel: "",
+    teamA: ["", "", "", ""],
+    teamB: ["", "", "", ""],
+  };
+  const [aiModels, setAiModels] = useState<AiModelsForm>(emptyAiForm);
+  const [aiModelDefaults, setAiModelDefaults] = useState<AiModelsForm>(emptyAiForm);
+  const [savingAiModels, setSavingAiModels] = useState(false);
+  const [savedAiModelsMsg, setSavedAiModelsMsg] = useState(false);
+  const [aiModelsError, setAiModelsError] = useState<string | null>(null);
   const [healthStatus, setHealthStatus] = useState<{
     status: string;
     databaseStatus: string;
@@ -139,6 +164,20 @@ export default function SettingsPage() {
         }
         if (Array.isArray(data.tags) && data.tags.length > 0) {
           setTags(data.tags);
+        }
+        if (data.aiModels) {
+          setAiModels({
+            strategyModel: data.aiModels.strategyModel || "",
+            contentModel: data.aiModels.contentModel || "",
+            adsModel: data.aiModels.adsModel || "",
+            webModel: data.aiModels.webModel || "",
+            autoRouterModel: data.aiModels.autoRouterModel || "",
+            teamA: Array.isArray(data.aiModels.teamA) && data.aiModels.teamA.length === 4 ? data.aiModels.teamA : ["", "", "", ""],
+            teamB: Array.isArray(data.aiModels.teamB) && data.aiModels.teamB.length === 4 ? data.aiModels.teamB : ["", "", "", ""],
+          });
+        }
+        if (data.aiModelDefaults) {
+          setAiModelDefaults(data.aiModelDefaults);
         }
       })
       .catch(() => {});
@@ -245,6 +284,27 @@ export default function SettingsPage() {
       console.error(err);
     } finally {
       setSavingAgency(false);
+    }
+  };
+
+  const handleSaveAiModels = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAiModels(true);
+    setAiModelsError(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aiModels }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Falha ao salvar modelos de IA.");
+      setSavedAiModelsMsg(true);
+      setTimeout(() => setSavedAiModelsMsg(false), 3500);
+    } catch (err) {
+      setAiModelsError(err instanceof Error ? err.message : "Erro ao salvar modelos de IA.");
+    } finally {
+      setSavingAiModels(false);
     }
   };
 
@@ -795,6 +855,109 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+
+            {/* Modelos de IA (OpenRouter) */}
+            <form onSubmit={handleSaveAiModels} className="p-6 rounded-2xl bg-white border border-zinc-200/80 shadow-hourline space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-600" strokeWidth={1.5} />
+                    Modelos de IA (OpenRouter)
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Defina qual slug do OpenRouter usar em cada função e nos Times A/B. Campos em branco herdam automaticamente o valor do <code className="text-[11px] bg-zinc-100 px-1 py-0.5 rounded">.env</code>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiModels(emptyAiForm)}
+                  className="text-xs font-medium text-zinc-600 hover:text-zinc-900 border border-zinc-200 hover:border-zinc-300 px-3 py-1.5 rounded-lg transition cursor-pointer shrink-0"
+                >
+                  Limpar (usar .env)
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                {[
+                  { key: "strategyModel", label: "Estratégia (Brainstorm, Foco, Lapidação, Calendário, DNA)", placeholder: aiModelDefaults.strategyModel },
+                  { key: "contentModel", label: "Conteúdo Final (Estúdio, Roteiros, Legendas)", placeholder: aiModelDefaults.contentModel },
+                  { key: "adsModel", label: "Tráfego Pago (Meta Ads / Google Ads)", placeholder: aiModelDefaults.adsModel },
+                  { key: "webModel", label: "Presença Digital / Web (Sites, SEO, GA4/GTM)", placeholder: aiModelDefaults.webModel },
+                  { key: "autoRouterModel", label: "Auto Router (Fallback final)", placeholder: aiModelDefaults.autoRouterModel },
+                ].map((field) => {
+                  const value = aiModels[field.key as keyof Omit<AiModelsForm, "teamA" | "teamB">];
+                  return (
+                    <div key={field.key} className="space-y-1">
+                      <label className="font-semibold text-zinc-700 block">{field.label}</label>
+                      <input
+                        type="text"
+                        value={value}
+                        onChange={(e) => setAiModels((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        placeholder={field.placeholder ? `Padrão (.env): ${field.placeholder}` : "Ex.: openai/gpt-6.2-sol"}
+                        className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-zinc-50/50 focus:bg-white focus:border-zinc-900 focus:outline-none font-mono text-[11px]"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 text-xs">
+                {(["A", "B"] as const).map((team) => {
+                  const list = team === "A" ? aiModels.teamA : aiModels.teamB;
+                  const defs = team === "A" ? aiModelDefaults.teamA : aiModelDefaults.teamB;
+                  return (
+                    <div key={team} className="space-y-2.5">
+                      <h3 className="font-semibold text-zinc-900">
+                        Time {team} — Headlines & Brainstorm (4 slots)
+                      </h3>
+                      {[0, 1, 2, 3].map((idx) => (
+                        <div key={idx} className="space-y-1">
+                          <label className="text-[11px] font-medium text-zinc-600 block">
+                            Slot {idx + 1} (Time {team})
+                          </label>
+                          <input
+                            type="text"
+                            value={list[idx]}
+                            onChange={(e) =>
+                              setAiModels((prev) => {
+                                const next = [...(team === "A" ? prev.teamA : prev.teamB)] as [string, string, string, string];
+                                next[idx] = e.target.value;
+                                return team === "A" ? { ...prev, teamA: next } : { ...prev, teamB: next };
+                              })
+                            }
+                            placeholder={defs[idx] ? `Padrão: ${defs[idx]}` : `Slot ${idx + 1}`}
+                            className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-zinc-50/50 focus:bg-white focus:border-zinc-900 focus:outline-none font-mono text-[11px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div>
+                  {savedAiModelsMsg && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                      <CheckCircle2 className="w-4 h-4" /> Modelos salvos e aplicados imediatamente!
+                    </span>
+                  )}
+                  {aiModelsError && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600">
+                      <AlertCircle className="w-4 h-4" /> {aiModelsError}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingAiModels}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingAiModels ? "Salvando..." : "Salvar Modelos de IA"}
+                </button>
+              </div>
+            </form>
           </div>
         )}
 

@@ -16,8 +16,11 @@ import {
   ThumbsUp,
   ThumbsDown,
   Info,
-  CheckCircle2,
-  Calendar,
+  Cpu,
+  AlertTriangle,
+  Settings2,
+  GitBranch,
+  Activity,
 } from "lucide-react";
 
 interface Group {
@@ -26,6 +29,7 @@ interface Group {
   mode: string;
   runs: number;
   errors: number;
+  fallbacks?: number;
   generated: number;
   presented: number;
   liked: number;
@@ -78,6 +82,90 @@ interface Experiment {
   conclusion: string;
 }
 
+interface GlobalAiReport {
+  summary: {
+    totalCalls: number;
+    successCalls: number;
+    errorCalls: number;
+    fallbackCalls: number;
+    totalTokens: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalCostUsd: number;
+    unknownCostCalls: number;
+    avgDurationMs: number;
+    timedCalls: number;
+  };
+  byModel: Array<{
+    model: string;
+    roleKey: string;
+    calls: number;
+    successCalls: number;
+    errorCalls: number;
+    fallbackCalls: number;
+    avgDurationMs: number;
+    timedCalls: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    totalCostUsd: number;
+    unknownCostCalls: number;
+    lastUsedAt: string | null;
+  }>;
+  byFeature: Array<{
+    feature: string;
+    label: string;
+    primaryRoleKey: string;
+    calls: number;
+    successCalls: number;
+    errorCalls: number;
+    fallbackCalls: number;
+    avgDurationMs: number;
+    timedCalls: number;
+    totalTokens: number;
+    totalCostUsd: number;
+  }>;
+  dailyTrend: Array<{
+    date: string;
+    calls: number;
+    errors: number;
+    fallbacks: number;
+    costUsd: number;
+    tokens: number;
+  }>;
+  recentFailures: Array<{
+    id: number;
+    feature: string;
+    featureLabel: string;
+    operation: string | null;
+    roleKey: string;
+    requestedModel: string;
+    actualModel: string | null;
+    errorCode: string | null;
+    errorMessage: string | null;
+    durationMs: number;
+    createdAt: string;
+  }>;
+  brainstormModels: Array<{
+    model: string;
+    ideasGenerated: number;
+    promotedToCreation: number;
+    rejected: number;
+    savedForLater: number;
+  }>;
+  legacyHeadlineRuns: number;
+  activeConfig: {
+    strategyModel: string;
+    contentModel: string;
+    adsModel: string;
+    webModel: string;
+    autoRouterModel: string;
+    teamA: string[];
+    teamB: string[];
+    hasOverrides: boolean;
+  };
+}
+
 interface Report {
   groups: Group[];
   humanWinners: number;
@@ -86,6 +174,7 @@ interface Report {
   library: LibraryItem[];
   selectedOptions: { id: string; headline: string }[];
   experiments: Experiment[];
+  globalAi?: GlobalAiReport;
 }
 
 const ctl = "rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition";
@@ -93,6 +182,37 @@ const button = "inline-flex items-center justify-center gap-2 rounded-xl border 
 const buttonPrimary = "inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 transition cursor-pointer";
 
 const ratio = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : "Sem dados");
+
+const ROLE_LABELS: Record<string, string> = {
+  strategy: "Estratégia",
+  content: "Conteúdo",
+  ads: "Anúncios",
+  web: "Web",
+  team_a: "Time A",
+  team_b: "Time B",
+  auto: "Auto Router",
+  custom: "Customizado",
+};
+
+const ROLE_BADGE_CLASS: Record<string, string> = {
+  strategy: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  content: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ads: "bg-amber-50 text-amber-800 border-amber-200",
+  web: "bg-sky-50 text-sky-700 border-sky-200",
+  team_a: "bg-zinc-100 text-zinc-800 border-zinc-200",
+  team_b: "bg-zinc-100 text-zinc-800 border-zinc-200",
+  auto: "bg-purple-50 text-purple-700 border-purple-200",
+  custom: "bg-zinc-50 text-zinc-600 border-zinc-200",
+};
+
+function formatDuration(ms: number) {
+  if (!ms) return "Sem dados";
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatUsd(cost: number) {
+  return `$${Number(cost || 0).toFixed(4)}`;
+}
 
 function ExperimentCard({ item, onSaved }: { item: Experiment; onSaved: () => void }) {
   const [status, setStatus] = useState(item.status);
@@ -181,6 +301,7 @@ export default function Page() {
   const [team, setTeam] = useState("ALL");
   const [mode, setMode] = useState("ALL");
   const [format, setFormat] = useState("");
+  const [roleFilter, setRoleFilter] = useState("ALL");
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -215,6 +336,11 @@ export default function Page() {
   }, [clientId, all, from, to, format, reload]);
 
   const groups = data?.groups.filter((g) => (team === "ALL" || g.team === team) && (mode === "ALL" || g.mode === mode)) || [];
+  const globalAi = data?.globalAi;
+  const filteredModels =
+    globalAi?.byModel.filter((m) => roleFilter === "ALL" || m.roleKey === roleFilter) || [];
+  const maxFeatureCalls = Math.max(1, ...(globalAi?.byFeature.map((f) => f.calls) || [1]));
+  const maxDailyCalls = Math.max(1, ...(globalAi?.dailyTrend.map((d) => d.calls) || [1]));
 
   async function saveMeasurement() {
     setError("");
@@ -241,17 +367,21 @@ export default function Page() {
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
             <BarChart3 size={13} className="text-zinc-500" />
-            BI & Análise de IA · {selectedCompany.name}
+            Observabilidade & BI de IA · {all ? "Todos os Clientes" : selectedCompany.name}
           </span>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950">
-            BI de Headlines e Modelos
+            BI de Modelos de IA & Headlines
           </h1>
           <p className="mt-1 text-sm text-zinc-500 max-w-3xl">
-            Acompanhe a assertividade dos modelos de IA, preferências de estilo editorial, custo operacional e resultados das campanhas publicadas.
+            Telemetria unificada das chamadas de IA em todos os módulos do ERP (latência, custo USD, tokens, taxa de fallback e erros), configuração ativa e performance do Laboratório de Headlines.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link className={button} href="/settings?tab=integrations">
+            <Settings2 size={16} />
+            Configurar Modelos de IA
+          </Link>
           <Link className={button} href="/prompt-creator?tab=headlines">
             <ArrowLeft size={16} />
             Voltar ao Estúdio Criativo
@@ -282,7 +412,7 @@ export default function Page() {
             <input type="date" className={ctl + " block mt-1"} value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
           <label className="text-xs font-semibold text-zinc-700">
-            Formato
+            Formato (Headlines)
             <select className={ctl + " block mt-1"} value={format} onChange={(e) => setFormat(e.target.value)}>
               {["", "Estático", "Reels", "Carrossel", "Stories", "Pesquisa", "Landing page"].map((v) => (
                 <option key={v} value={v}>{v || "Todos os formatos"}</option>
@@ -290,7 +420,7 @@ export default function Page() {
             </select>
           </label>
           <label className="text-xs font-semibold text-zinc-700">
-            Time de Modelos
+            Time (Headlines)
             <select className={ctl + " block mt-1"} value={team} onChange={(e) => setTeam(e.target.value)}>
               <option value="ALL">Ambos (Time A e B)</option>
               <option value="A">Time A</option>
@@ -298,7 +428,7 @@ export default function Page() {
             </select>
           </label>
           <label className="text-xs font-semibold text-zinc-700">
-            Modalidade
+            Modalidade (Headlines)
             <select className={ctl + " block mt-1"} value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="ALL">Ambas</option>
               <option value="PROMPT">Pelo prompt</option>
@@ -315,21 +445,394 @@ export default function Page() {
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
       {loading && <p role="status" className="text-sm text-zinc-500">Carregando análise e métricas...</p>}
 
+      {/* KPI CARDS GLOBAIS DE TELEMETRIA */}
+      {globalAi && (
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
+              <span>Execuções Globais de IA</span>
+              <Activity size={16} className="text-emerald-600" />
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-zinc-950">
+              {globalAi.summary.totalCalls.toLocaleString("pt-BR")}
+            </p>
+            <p className="text-xs text-zinc-500">
+              <span className="font-semibold text-emerald-700">{globalAi.summary.successCalls}</span> OK ·{" "}
+              <span className={globalAi.summary.errorCalls ? "font-semibold text-rose-700" : ""}>
+                {globalAi.summary.errorCalls}
+              </span>{" "}
+              falhas ({ratio(globalAi.summary.successCalls, globalAi.summary.totalCalls)} sucesso)
+            </p>
+          </article>
+
+          <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
+              <span>Resiliência & Fallbacks</span>
+              <GitBranch size={16} className="text-amber-600" />
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-zinc-950">
+              {globalAi.summary.fallbackCalls.toLocaleString("pt-BR")}
+            </p>
+            <p className="text-xs text-zinc-500">
+              Taxa de acionamento de reserva:{" "}
+              <strong className="text-zinc-800">
+                {ratio(globalAi.summary.fallbackCalls, globalAi.summary.totalCalls)}
+              </strong>
+            </p>
+          </article>
+
+          <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
+              <span>Latência Média Global</span>
+              <Clock size={16} className="text-sky-600" />
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-zinc-950">
+              {formatDuration(globalAi.summary.avgDurationMs)}
+            </p>
+            <p className="text-xs text-zinc-500">
+              Base: <strong className="text-zinc-800">{globalAi.summary.timedCalls}</strong> chamadas cronometradas
+            </p>
+          </article>
+
+          <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
+              <span>Custo & Volume de Tokens</span>
+              <DollarSign size={16} className="text-emerald-600" />
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">
+              {formatUsd(globalAi.summary.totalCostUsd)}
+            </p>
+            <p className="text-xs text-zinc-500">
+              <strong className="text-zinc-800">{globalAi.summary.totalTokens.toLocaleString("pt-BR")}</strong> tokens
+              {globalAi.summary.unknownCostCalls > 0 ? ` · ${globalAi.summary.unknownCostCalls} sem custo informado` : ""}
+            </p>
+          </article>
+        </section>
+      )}
+
+      {/* MAPA DE MODELOS ATIVOS NO SISTEMA */}
+      {globalAi?.activeConfig && (
+        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Cpu size={18} className="text-emerald-600" />
+              <div>
+                <h2 className="text-base font-bold text-zinc-950">Modelos Ativos por Função & Times de Debate</h2>
+                <p className="text-xs text-zinc-500">
+                  Configuração em produção neste momento ({globalAi.activeConfig.hasOverrides ? "personalizada em Configurações" : "padrão .env"}).
+                </p>
+              </div>
+            </div>
+            <Link className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2" href="/settings?tab=integrations">
+              Ajustar modelos em Configurações →
+            </Link>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-5">
+            {[
+              { label: "Estratégia & Planejamento", value: globalAi.activeConfig.strategyModel, badge: "strategy" },
+              { label: "Criação de Conteúdo", value: globalAi.activeConfig.contentModel, badge: "content" },
+              { label: "Tráfego Pago / Ads", value: globalAi.activeConfig.adsModel, badge: "ads" },
+              { label: "Web & Landing Pages", value: globalAi.activeConfig.webModel, badge: "web" },
+              { label: "Roteador Automático", value: globalAi.activeConfig.autoRouterModel, badge: "auto" },
+            ].map((slot) => (
+              <div key={slot.label} className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-600">{slot.label}</span>
+                  <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${ROLE_BADGE_CLASS[slot.badge]}`}>
+                    {ROLE_LABELS[slot.badge]}
+                  </span>
+                </div>
+                <p className="font-mono text-[11px] font-semibold text-zinc-900 break-all">{slot.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {[
+              { title: "Time A (Headlines & Brainstorm)", models: globalAi.activeConfig.teamA },
+              { title: "Time B (Debate, Auditoria Anti-IA & Reserva)", models: globalAi.activeConfig.teamB },
+            ].map((group) => (
+              <div key={group.title} className="rounded-xl border border-zinc-200 bg-zinc-50/50 p-3.5 space-y-2">
+                <p className="text-xs font-bold text-zinc-800">{group.title}</p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {group.models.map((m, idx) => (
+                    <div key={`${group.title}-${idx}`} className="flex items-center gap-2 rounded-lg bg-white border border-zinc-200/80 px-2.5 py-1.5">
+                      <span className="text-[10px] font-bold text-zinc-400">#{idx + 1}</span>
+                      <span className="font-mono text-[11px] text-zinc-800 truncate" title={m}>{m}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* CONSUMO POR MÓDULO + DESEMPENHO GLOBAL POR MODELO */}
+      {globalAi && (
+        <section className="grid gap-6 lg:grid-cols-12">
+          {/* CONSUMO POR MÓDULO */}
+          <div className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+            <div className="flex items-center gap-2">
+              <Layers size={17} className="text-zinc-500" />
+              <div>
+                <h2 className="text-base font-bold text-zinc-950">Consumo por Módulo do ERP</h2>
+                <p className="text-xs text-zinc-500">Onde as chamadas de IA, latência e custo estão concentrados.</p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {globalAi.byFeature.map((f) => {
+                const widthPct = Math.max(6, Math.round((f.calls / maxFeatureCalls) * 100));
+                return (
+                  <div key={f.feature} className="rounded-xl border border-zinc-100 bg-zinc-50/70 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-zinc-900 truncate">{f.label}</span>
+                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ROLE_BADGE_CLASS[f.primaryRoleKey] || ROLE_BADGE_CLASS.custom}`}>
+                          {ROLE_LABELS[f.primaryRoleKey] || f.primaryRoleKey}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs font-bold text-zinc-900 shrink-0">
+                        {formatUsd(f.totalCostUsd)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-200 overflow-hidden">
+                      <div className="h-full rounded-full bg-emerald-600" style={{ width: `${widthPct}%` }} />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between text-[11px] text-zinc-500 gap-2">
+                      <span>
+                        <strong>{f.calls}</strong> exec. ({f.successCalls} OK /{" "}
+                        <span className={f.errorCalls ? "text-rose-700 font-semibold" : ""}>{f.errorCalls}</span> falhas)
+                      </span>
+                      <span>
+                        {formatDuration(f.avgDurationMs)} médio · {f.totalTokens.toLocaleString("pt-BR")} tokens
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {!globalAi.byFeature.length && (
+                <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500">
+                  Ainda não há chamadas registradas na telemetria unificada para estes filtros. Assim que o time usar IA (Brainstorm, Estúdio, Calendário, Identidade, Headlines ou Presença Digital), os dados aparecerão aqui em tempo real.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* DESEMPENHO GLOBAL POR MODELO */}
+          <div className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles size={17} className="text-emerald-600" />
+                <div>
+                  <h2 className="text-base font-bold text-zinc-950">Desempenho Global por Modelo OpenRouter</h2>
+                  <p className="text-xs text-zinc-500">Comparativo real de estabilidade, velocidade e custo entre todas as IAs usadas.</p>
+                </div>
+              </div>
+
+              <select
+                className={ctl + " text-xs"}
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                aria-label="Filtrar por função da IA"
+              >
+                <option value="ALL">Todas as funções</option>
+                {Object.entries(ROLE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>{label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-zinc-50 border-b border-zinc-200">
+                  <tr>
+                    {["Modelo Real", "Função", "Chamadas", "Sucesso", "Fallbacks", "Latência Média", "Tokens", "Custo (USD)"].map((h) => (
+                      <th key={h} className="p-3 font-medium text-zinc-600">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {filteredModels.map((m) => (
+                    <tr key={`${m.model}|${m.roleKey}`} className="hover:bg-zinc-50/70 transition">
+                      <td className="p-3 font-mono text-[11px] font-semibold text-zinc-900 break-all max-w-52">{m.model}</td>
+                      <td className="p-3">
+                        <span className={`rounded border px-2 py-0.5 text-[10px] font-bold ${ROLE_BADGE_CLASS[m.roleKey] || ROLE_BADGE_CLASS.custom}`}>
+                          {ROLE_LABELS[m.roleKey] || m.roleKey}
+                        </span>
+                      </td>
+                      <td className="p-3 font-mono">
+                        {m.calls}
+                        {m.errorCalls > 0 && <span className="text-rose-700 font-semibold"> ({m.errorCalls} err)</span>}
+                      </td>
+                      <td className="p-3 font-bold text-emerald-700">{ratio(m.successCalls, m.calls)}</td>
+                      <td className="p-3 font-mono text-zinc-600">{m.fallbackCalls}</td>
+                      <td className="p-3 font-mono text-zinc-700">{formatDuration(m.avgDurationMs)}</td>
+                      <td className="p-3 font-mono text-zinc-600">{m.totalTokens.toLocaleString("pt-BR")}</td>
+                      <td className="p-3 font-mono font-semibold text-zinc-900">
+                        {formatUsd(m.totalCostUsd)}
+                        {m.unknownCostCalls > 0 && <span className="block text-[10px] font-normal text-zinc-400">+{m.unknownCostCalls} sem custo</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {!filteredModels.length && (
+              <p className="text-xs text-zinc-500 text-center py-4">
+                Nenhuma execução encontrada na telemetria global para o filtro selecionado.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TENDÊNCIA DIÁRIA & FALHAS RECENTES + BRAINSTORM */}
+      {globalAi && (globalAi.dailyTrend.length > 0 || globalAi.recentFailures.length > 0 || globalAi.brainstormModels.length > 0) && (
+        <section className="grid gap-6 lg:grid-cols-12">
+          {/* EVOLUÇÃO DIÁRIA */}
+          <div className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+            <div className="flex items-center gap-2">
+              <TrendingUp size={17} className="text-emerald-600" />
+              <div>
+                <h2 className="text-base font-bold text-zinc-950">Volume Diário de IA (Últimos 14 dias)</h2>
+                <p className="text-xs text-zinc-500">Execuções por dia e incidentes para identificar picos de uso ou falhas.</p>
+              </div>
+            </div>
+
+            {globalAi.dailyTrend.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex items-end gap-2 h-36 pt-4 px-2 rounded-xl bg-zinc-50 border border-zinc-100">
+                  {globalAi.dailyTrend.map((d) => {
+                    const heightPct = Math.max(8, Math.round((d.calls / maxDailyCalls) * 100));
+                    return (
+                      <div key={d.date} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0" title={`${d.date}: ${d.calls} execuções, ${d.errors} erros, ${formatUsd(d.costUsd)}`}>
+                        <span className="text-[10px] font-mono text-zinc-600">{d.calls}</span>
+                        <div className="w-full max-w-7 rounded-t-md bg-emerald-500/85 relative overflow-hidden" style={{ height: `${heightPct}%` }}>
+                          {d.errors > 0 && (
+                            <div
+                              className="absolute inset-x-0 top-0 bg-rose-500"
+                              style={{ height: `${Math.min(100, Math.round((d.errors / d.calls) * 100))}%` }}
+                            />
+                          )}
+                        </div>
+                        <span className="text-[9px] text-zinc-400 truncate w-full text-center">{d.date.slice(5)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Verde: execuções concluídas · Vermelho no topo da barra: proporção de erros no dia.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500 py-4">Sem histórico diário registrado ainda.</p>
+            )}
+          </div>
+
+          {/* DESEMPENHO HISTÓRICO NO BRAINSTORM */}
+          <div className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-zinc-950">Aproveitamento de Modelos no Brainstorm</h2>
+                <p className="text-xs text-zinc-500">
+                  Quantas pautas cada IA gerou e quantas avançaram para Headlines/Criação ou foram rejeitadas.
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-zinc-50 border-b border-zinc-200">
+                  <tr>
+                    {["Modelo", "Ideias Geradas", "Promovidas p/ Criação", "Aproveitamento", "Guardadas", "Rejeitadas"].map((h) => (
+                      <th key={h} className="p-3 font-medium text-zinc-600">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {globalAi.brainstormModels.map((b) => (
+                    <tr key={b.model} className="hover:bg-zinc-50/70 transition">
+                      <td className="p-3 font-mono text-[11px] font-semibold text-zinc-900 break-all">{b.model}</td>
+                      <td className="p-3 font-mono">{b.ideasGenerated}</td>
+                      <td className="p-3 font-mono font-semibold text-emerald-700">{b.promotedToCreation}</td>
+                      <td className="p-3 font-bold text-emerald-800">{ratio(b.promotedToCreation, b.ideasGenerated)}</td>
+                      <td className="p-3 font-mono text-zinc-600">{b.savedForLater}</td>
+                      <td className="p-3 font-mono text-rose-700">{b.rejected}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {!globalAi.brainstormModels.length && (
+              <p className="text-xs text-zinc-500 text-center py-3">Nenhuma pauta gerada no Brainstorm para este filtro.</p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* LOG DE FALHAS RECENTES */}
+      {globalAi && globalAi.recentFailures.length > 0 && (
+        <section className="rounded-2xl border border-rose-200 bg-white p-6 shadow-2xs space-y-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={17} className="text-rose-600" />
+            <div>
+              <h2 className="text-base font-bold text-zinc-950">Últimas Falhas de Execução (Auditoria)</h2>
+              <p className="text-xs text-zinc-500">Erros definitivos após tentativa(s) de fallback no OpenRouter.</p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-rose-100">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-rose-50/70 border-b border-rose-100">
+                <tr>
+                  {["Data", "Módulo", "Modelo Solicitado", "Código", "Mensagem", "Tempo"].map((h) => (
+                    <th key={h} className="p-2.5 font-medium text-rose-900">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-rose-50">
+                {globalAi.recentFailures.map((f) => (
+                  <tr key={f.id}>
+                    <td className="p-2.5 font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                      {new Date(f.createdAt).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="p-2.5 font-semibold text-zinc-800">
+                      {f.featureLabel}
+                      {f.operation && <span className="block text-[10px] font-normal text-zinc-400">{f.operation}</span>}
+                    </td>
+                    <td className="p-2.5 font-mono text-[11px] text-zinc-800">{f.requestedModel}</td>
+                    <td className="p-2.5 font-mono text-[11px] font-bold text-rose-700">{f.errorCode || "ERR"}</td>
+                    <td className="p-2.5 text-zinc-700 max-w-md truncate" title={f.errorMessage || ""}>{f.errorMessage || "—"}</td>
+                    <td className="p-2.5 font-mono text-zinc-500">{formatDuration(f.durationMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* AVISO METODOLÓGICO */}
       <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900 flex items-start gap-3">
         <Info size={18} className="text-amber-700 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong>Critérios de Auditoria:</strong> O Time B geralmente é acionado quando o Time A não atinge o resultado desejado, portanto comparações brutas possuem viés de seleção. Avaliações neutras representam opções não avaliadas (não rejeitadas). Custos conhecidos estão em USD; valores não informados pelo provedor aparecem explicitamente como incompletos.
+          <strong>Critérios de Auditoria (Laboratório de Headlines):</strong> O Time B geralmente é acionado quando o Time A não atinge o resultado desejado, portanto comparações brutas possuem viés de seleção. Avaliações neutras representam opções não avaliadas (não rejeitadas). Custos conhecidos estão em USD; valores não informados pelo provedor aparecem explicitamente como incompletos.
         </p>
       </div>
 
-      {/* TABELA DE DESEMPENHO DOS MODELOS */}
+      {/* TABELA DE DESEMPENHO DOS MODELOS (HEADLINES LAB) */}
       <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-zinc-950">Desempenho dos Modelos & Preferências Editoriais</h2>
+            <h2 className="text-lg font-bold text-zinc-950">Desempenho no Laboratório de Headlines & Preferências Editoriais</h2>
             <p className="text-xs text-zinc-500">
-              Taxa de aprovação, cobertura e custo por headline escolhida por cada IA dos times.
+              Taxa de aprovação, cobertura, tempo médio e custo por headline escolhida por cada IA dos times.
             </p>
           </div>
           <span className="rounded-xl bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-700">
@@ -364,8 +867,15 @@ export default function Page() {
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {groups.map((g) => (
-                <tr className="hover:bg-zinc-50/70 transition" key={g.model + g.team + g.mode}>
-                  <td className="max-w-56 font-mono text-[11px] break-all p-3 font-semibold text-zinc-900">{g.model}</td>
+                <tr className="hover:bg-zinc-50/70 transition" key={`${g.model}|${g.team}|${g.mode}`}>
+                  <td className="max-w-56 font-mono text-[11px] break-all p-3 font-semibold text-zinc-900">
+                    {g.model}
+                    {(g.fallbacks || 0) > 0 && (
+                      <span className="block text-[10px] font-sans font-normal text-amber-700">
+                        {g.fallbacks} fallback(s)
+                      </span>
+                    )}
+                  </td>
                   <td className="p-3"><span className="rounded-md bg-zinc-100 px-2 py-0.5 font-bold">{g.team}</span></td>
                   <td className="p-3 text-zinc-600">{g.mode === "PROMPT" ? "Prompt" : "Meu estilo"}</td>
                   <td className="p-3">{g.runs} / {g.errors}</td>
@@ -396,7 +906,7 @@ export default function Page() {
           </table>
         </div>
 
-        {!groups.length && <p className="text-sm text-zinc-500 text-center py-4">Nenhuma execução registrada com estes filtros.</p>}
+        {!groups.length && <p className="text-sm text-zinc-500 text-center py-4">Nenhuma execução registrada no Laboratório de Headlines com estes filtros.</p>}
 
         <p className="text-[11px] text-zinc-400">
           ¹ Gostei ÷ avaliações explícitas. ² Avaliações ÷ opções apresentadas. ³ Headline atualmente escolhida para a peça; o histórico de escolhas fica auditado.

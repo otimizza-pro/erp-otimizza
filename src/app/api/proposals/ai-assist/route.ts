@@ -40,6 +40,12 @@ export async function POST(request: NextRequest) {
         : "Revise a redação de uma proposta comercial. Preserve fatos fornecidos. Retorne três strings: currentScenario, partnershipFocus, trackingMetrics.";
     const generated = await generateWithOpenRouter({
       model: contentModel(), maxTokens: 2500,
+      telemetry: {
+        feature: "proposals",
+        operation: input.action,
+        roleKey: "content",
+        clientId: input.clientId || null,
+      },
       messages: [
         { role: "system", content: common + "\n" + instruction },
         { role: "user", content: polishOnly ? JSON.stringify({ currentScenario: input.currentScenario }) : clientContextPrompt(context!) + "\nDADOS DA PROPOSTA:\n" + JSON.stringify(input) },

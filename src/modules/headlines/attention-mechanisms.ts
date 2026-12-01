@@ -206,7 +206,7 @@ export const VISUAL_ATTENTION_MECHANISMS: VisualAttentionMechanism[] = [
     name: "Isolamento (espaço negativo)",
     category: "COMPOSITION",
     description: "Espaço negativo limpo ao redor de um elemento ou texto importante.",
-    applicableFormats: ["CAROUSEL_CARDS", "FEED_IMAGE", "REELS_COVER"],
+    applicableFormats: ["CAROUSEL_CARDS", "FEED_IMAGE", "REELS_COVER", "AD_CREATIVE"],
   },
   {
     id: "direcionamento",
@@ -241,7 +241,7 @@ export const VISUAL_ATTENTION_MECHANISMS: VisualAttentionMechanism[] = [
     name: "Mudança de escala",
     category: "DYNAMIC",
     description: "Ampliação e redução de elementos para enfatizar pontos-chave.",
-    applicableFormats: ["CAROUSEL_CARDS", "REELS_COVER"],
+    applicableFormats: ["CAROUSEL_CARDS", "REELS_COVER", "FEED_IMAGE", "AD_CREATIVE"],
   },
   {
     id: "transformacao",
@@ -273,6 +273,30 @@ export function pickVisualMechanismsForFormat(
   return VISUAL_ATTENTION_MECHANISMS.filter((m) => m.applicableFormats.includes(visualType)).slice(
     0,
     limit,
+  );
+}
+
+/**
+ * Lists all visual attention mechanisms compatible with visualType, filtering out
+ * "Transformação" (before/after) when business_sector or regulatory_restrictions disallow it.
+ */
+export function listEligibleVisualMechanisms(
+  visualType: "REELS_COVER" | "CAROUSEL_CARDS" | "FEED_IMAGE" | "AD_CREATIVE",
+  options?: {
+    businessSector?: string | null;
+    regulatoryRestrictions?: string | null;
+  },
+): VisualAttentionMechanism[] {
+  const disallowTransformation =
+    options?.businessSector === "SAUDE" ||
+    /antes\s*(?:e|vs|\/|-)\s*depois|before\s*(?:and|vs|\/|-)\s*after/i.test(
+      String(options?.regulatoryRestrictions || ""),
+    );
+
+  return VISUAL_ATTENTION_MECHANISMS.filter(
+    (m) =>
+      m.applicableFormats.includes(visualType) &&
+      (!disallowTransformation || m.id !== "transformacao"),
   );
 }
 

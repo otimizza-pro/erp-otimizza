@@ -32,6 +32,7 @@ import {
   DEFAULT_CTAS,
   DEFAULT_FORMAT_SPECS,
   DEFAULT_TONES,
+  getEligibleReelsCategories,
   GOOGLE_ADS_CAMPAIGN_OPTIONS,
   GOOGLE_ADS_FOCUS_OPTIONS,
   LP_GOAL_OPTIONS,
@@ -39,9 +40,12 @@ import {
   META_ADS_PLACEMENT_OPTIONS,
   normalizeWriterFormat,
   parseFormatSpecs,
+  parseReelsDurationSeconds,
+  REELS_CATEGORIES,
   REELS_DURATION_OPTIONS,
-  REELS_STYLE_OPTIONS,
+  resolveLegacyReelsCategory,
   type FormatSpecsConfig,
+  type ReelsCategoryId,
   type WriterFormatKey,
 } from "@/modules/headlines/format-specs";
 
@@ -133,6 +137,11 @@ export function ContentWriterPanel({
     GOOGLE_ADS: "",
   });
 
+  const [approvedScriptText, setApprovedScriptText] = useState("");
+  const [productionBreakdown, setProductionBreakdown] = useState("");
+  const [clientCaptureProfile, setClientCaptureProfile] = useState<Record<string, unknown> | null>(null);
+  const [generatingStage2, setGeneratingStage2] = useState(false);
+
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editVersion, setEditVersion] = useState("");
@@ -140,6 +149,38 @@ export function ContentWriterPanel({
   const [staleMaterials, setStaleMaterials] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const eligibleReelsCategories = useMemo(
+    () => getEligibleReelsCategories(clientCaptureProfile),
+    [clientCaptureProfile],
+  );
+  const activeReelsMeta = useMemo(
+    () =>
+      eligibleReelsCategories.find((c) => c.id === specs.reelsCategory) ||
+      eligibleReelsCategories[0],
+    [eligibleReelsCategories, specs.reelsCategory],
+  );
+
+  useEffect(() => {
+    if (!clientId) return;
+    const controller = new AbortController();
+    fetch(`/api/headlines?action=context&clientId=${clientId}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((ctx) => {
+        if (!controller.signal.aborted && ctx?.identity) {
+          setClientCaptureProfile((ctx.identity.capture_profile as Record<string, unknown>) || null);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!eligibleReelsCategories.some((c) => c.id === specs.reelsCategory)) {
+      const nextCat = resolveLegacyReelsCategory(specs.reelsStyle, clientCaptureProfile);
+      setSpecs((prev) => ({ ...prev, reelsCategory: nextCat }));
+    }
+  }, [clientCaptureProfile, eligibleReelsCategories, specs.reelsCategory, specs.reelsStyle]);
 
   useEffect(() => {
     if (!contentId) return;
@@ -157,11 +198,19 @@ export function ContentWriterPanel({
           if (item.format_config && Object.keys(item.format_config).length > 0) {
             setSpecs(parseFormatSpecs(item.format_config));
           }
+          if (item.reels_category) {
+            setSpecs((prev) => ({
+              ...prev,
+              reelsCategory: item.reels_category as ReelsCategoryId,
+            }));
+          }
           if (item.tone_of_voice && !tone) setTone(item.tone_of_voice);
           if (item.call_to_action && !cta) setCta(item.call_to_action);
           if (item.offer_name && !offerName) setOfferName(item.offer_name);
           if (item.central_idea && !centralIdea) setCentralIdea(item.central_idea);
           if (item.target_audience_name && !audienceName) setAudienceName(item.target_audience_name);
+          setApprovedScriptText(item.approved_script_text || "");
+          setProductionBreakdown(item.production_breakdown || "");
           setContentTexts({
             REELS: item.selected_reels || "",
             CAPTION: item.selected_caption || "",
@@ -220,13 +269,29 @@ export function ContentWriterPanel({
           selectedHeadline: headline || undefined,
           centralIdea: centralIdea || subheadline || headline,
           serviceName: offerName && offerName !== "Institucional / Marca" ? offerName : undefined,
-          prompt: promptEdited ? customPrompt : effectivePrompt,
+          prompt: promptEdited ? customPrompt : "",
           formatConfig: specs,
+          ...(activeFormat === "REELS"
+            ? {
+                reelsCategory: activeReelsMeta.id,
+                reelsStage: "SCRIPT_TEXT" as const,
+                reelsDurationTarget: specs.reelsDurationTarget,
+              }
+            : {}),
         }),
       });
 
       const d = await res.json();
       if (!res.ok || !d.success) throw new Error(d.error || "Erro ao gerar texto com IA.");
+
+      const pendingNotices: string[] = [];
+      if (Array.isArray(d.placeholders) && d.placeholders.length) {
+        pendingNotices.push(`Dados a confirmar: ${d.placeholders.join(", ")}`);
+      }
+      if (Array.isArray(d.warnings) && d.warnings.length) {
+        pendingNotices.push(String(d.warnings[0]));
+      }
+      const noticeSuffix = pendingNotices.length ? ` (${pendingNotices.join(" · ")})` : "";
 
       let generatedText = "";
       if (activeFormat === "REELS") {
@@ -259,13 +324,13 @@ export function ContentWriterPanel({
         if (savedOk) {
           setFeedback({
             type: "success",
-            text: `Conteúdo gerado via ${d.modelUsed || "IA"} e salvo automaticamente na peça!`,
+            text: `Conteúdo gerado via ${d.modelUsed || "IA"} e salvo automaticamente na peça!${noticeSuffix}`,
           });
           return;
         }
       }
 
-      setFeedback({ type: "success", text: `Conteúdo gerado via ${d.modelUsed || "IA"} com todas as especificações técnicas!` });
+      setFeedback({ type: "success", text: `Conteúdo gerado via ${d.modelUsed || "IA"} com todas as especificações técnicas!${noticeSuffix}` });
     } catch (e: unknown) {
       const err = e as Error;
       setFeedback({ type: "error", text: err.message || "Erro na geração." });
@@ -274,27 +339,130 @@ export function ContentWriterPanel({
     }
   };
 
+  const extractReelsOption = (rawText: string, optionNumber: 1 | 2): string => {
+    const marker1 = rawText.search(/===\s*OPÇÃO\s*1[^=]*===/i);
+    const marker2 = rawText.search(/===\s*OPÇÃO\s*2[^=]*===/i);
+    if (marker1 === -1) return rawText.trim();
+    const rawSlice =
+      optionNumber === 1
+        ? rawText.slice(marker1, marker2 !== -1 ? marker2 : undefined)
+        : marker2 !== -1
+          ? rawText.slice(marker2)
+          : "";
+    return rawSlice
+      .replace(/^===\s*OPÇÃO\s*[12][^=]*===\s*/i, "")
+      .trim();
+  };
+
+  const handleGenerateReelsBreakdown = async () => {
+    if (!approvedScriptText.trim()) {
+      setFeedback({
+        type: "error",
+        text: "Aprove ou escreva o texto corrido da Etapa 1 antes de gerar a decupagem técnica.",
+      });
+      return;
+    }
+    setGeneratingStage2(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/ai/content/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId,
+          contentId: contentId || undefined,
+          format: "REELS",
+          selectedHeadline: headline || undefined,
+          centralIdea: centralIdea || subheadline || headline,
+          serviceName: offerName && offerName !== "Institucional / Marca" ? offerName : undefined,
+          prompt: promptEdited ? customPrompt : "",
+          formatConfig: specs,
+          reelsCategory: activeReelsMeta.id,
+          reelsStage: "PRODUCTION_BREAKDOWN",
+          reelsDurationTarget: specs.reelsDurationTarget,
+          approvedScriptText,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.success) throw new Error(d.error || "Erro ao gerar decupagem técnica.");
+
+      const breakdownText = String(d.result || "");
+      setProductionBreakdown(breakdownText);
+
+      const pendingNotices: string[] = [];
+      if (Array.isArray(d.placeholders) && d.placeholders.length) {
+        pendingNotices.push(`Dados a confirmar: ${d.placeholders.join(", ")}`);
+      }
+      if (Array.isArray(d.warnings) && d.warnings.length) {
+        pendingNotices.push(String(d.warnings[0]));
+      }
+      const noticeSuffix = pendingNotices.length ? ` (${pendingNotices.join(" · ")})` : "";
+
+      if (contentId && breakdownText.trim()) {
+        const savedOk = await persistContent(undefined, true, {
+          approvedScriptText,
+          productionBreakdown: breakdownText,
+        });
+        if (savedOk) {
+          setFeedback({
+            type: "success",
+            text: `Decupagem técnica gerada via ${d.modelUsed || "IA"} mantendo o texto aprovado intacto!${noticeSuffix}`,
+          });
+          return;
+        }
+      }
+      setFeedback({
+        type: "success",
+        text: `Decupagem técnica gerada via ${d.modelUsed || "IA"}!${noticeSuffix}`,
+      });
+    } catch (e: unknown) {
+      const err = e as Error;
+      setFeedback({ type: "error", text: err.message || "Erro ao gerar decupagem." });
+    } finally {
+      setGeneratingStage2(false);
+    }
+  };
+
   const persistContent = async (
     overrideTexts?: Partial<Record<FormatType, string>>,
     silent = false,
+    reelsOverride?: { approvedScriptText?: string; productionBreakdown?: string },
   ): Promise<boolean> => {
     if (!contentId) {
       if (!silent) setFeedback({ type: "error", text: "Nenhuma peça associada encontrada." });
       return false;
     }
     const mergedTexts = { ...contentTexts, ...(overrideTexts || {}) };
+    const nextApprovedScript =
+      reelsOverride?.approvedScriptText !== undefined
+        ? reelsOverride.approvedScriptText
+        : approvedScriptText;
+    const nextBreakdown =
+      reelsOverride?.productionBreakdown !== undefined
+        ? reelsOverride.productionBreakdown
+        : productionBreakdown;
     const payload: Record<string, unknown> = {
       clientId,
       editVersion: editVersion || undefined,
       confirmContentRevision: true,
       formatConfig: specs,
+      reelsCategory: activeReelsMeta.id,
       toneOfVoice: tone || undefined,
       callToAction: cta || undefined,
       promptUsed: effectivePrompt,
       ...(!hasStoredHeadline && headline?.trim() ? { selectedHeadline: headline.trim() } : {}),
     };
 
+    if (nextApprovedScript.trim() || reelsOverride?.approvedScriptText !== undefined) {
+      payload.approvedScriptText = nextApprovedScript;
+    }
+    if (nextBreakdown.trim() || reelsOverride?.productionBreakdown !== undefined) {
+      payload.productionBreakdown = nextBreakdown;
+    }
+
     if (mergedTexts.REELS.trim()) payload.selectedReels = mergedTexts.REELS;
+    else if (nextBreakdown.trim()) payload.selectedReels = `${nextApprovedScript}\n\n${nextBreakdown}`.trim();
+    else if (nextApprovedScript.trim()) payload.selectedReels = nextApprovedScript;
     if (mergedTexts.CAROUSEL.trim()) payload.selectedCarousel = mergedTexts.CAROUSEL;
     if (mergedTexts.CAPTION.trim()) payload.selectedCaption = mergedTexts.CAPTION;
     if (mergedTexts.LANDING_PAGE.trim()) payload.copySiteLp = mergedTexts.LANDING_PAGE;
@@ -357,8 +525,11 @@ export function ContentWriterPanel({
   };
 
   const handleAdvance = async () => {
-    const text = contentTexts[activeFormat];
-    if (contentId && text.trim()) {
+    const text =
+      activeFormat === "REELS"
+        ? approvedScriptText.trim() || contentTexts[activeFormat]
+        : contentTexts[activeFormat];
+    if (contentId && (text.trim() || productionBreakdown.trim())) {
       setSaving(true);
       await persistContent(undefined, true);
       setSaving(false);
@@ -588,14 +759,19 @@ export function ContentWriterPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
-                    Duração Estimada
+                    Duração Alvo ({specs.reelsDurationTarget}s máx.)
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {REELS_DURATION_OPTIONS.map((dur) => (
                       <button
                         key={dur.id}
                         type="button"
-                        onClick={() => updateSpecs({ reelsDuration: dur.id })}
+                        onClick={() =>
+                          updateSpecs({
+                            reelsDuration: dur.id,
+                            reelsDurationTarget: parseReelsDurationSeconds(dur.id),
+                          })
+                        }
                         className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition border cursor-pointer whitespace-nowrap ${
                           specs.reelsDuration === dur.id
                             ? "bg-zinc-950 text-white border-zinc-950 shadow-xs"
@@ -608,18 +784,36 @@ export function ContentWriterPanel({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
-                    Estilo de Gravação
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-[11px] font-bold text-zinc-600 uppercase tracking-wider">
+                      Categoria de Reels (7 naturezas)
+                    </label>
+                    <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      {activeReelsMeta.natureLabel}
+                    </span>
+                  </div>
                   <select
-                    value={specs.reelsStyle}
-                    onChange={(e) => updateSpecs({ reelsStyle: e.target.value })}
+                    value={activeReelsMeta.id}
+                    onChange={(e) => {
+                      const chosen = eligibleReelsCategories.find((c) => c.id === e.target.value);
+                      updateSpecs({
+                        reelsCategory: e.target.value as ReelsCategoryId,
+                        reelsStyle: chosen?.label || specs.reelsStyle,
+                      });
+                    }}
                     className={control}
                   >
-                    {REELS_STYLE_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    {eligibleReelsCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label} ({cat.natureLabel})
+                      </option>
                     ))}
                   </select>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    {activeReelsMeta.description}
+                    {eligibleReelsCategories.length < REELS_CATEGORIES.length &&
+                      ` (${REELS_CATEGORIES.length - eligibleReelsCategories.length} categoria(s) filtrada(s) pelo perfil de captação.)`}
+                  </p>
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
@@ -992,12 +1186,18 @@ export function ContentWriterPanel({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={generating}
+              disabled={generating || generatingStage2}
               onClick={handleGenerate}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
             >
               <Sparkles size={14} className={generating ? "animate-spin" : ""} />
-              {generating ? "Redigindo com IA..." : staleMaterials.includes(materialByFormat[activeFormat]) ? "Regenerar este material" : "Gerar com IA"}
+              {generating
+                ? "Redigindo com IA..."
+                : activeFormat === "REELS"
+                  ? "Etapa 1: Gerar Texto Corrido (2 Opções)"
+                  : staleMaterials.includes(materialByFormat[activeFormat])
+                    ? "Regenerar este material"
+                    : "Gerar com IA"}
             </button>
 
             {currentText && (
@@ -1015,8 +1215,14 @@ export function ContentWriterPanel({
 
         <div>
           <textarea
-            className="mt-1 w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition min-h-[380px] font-mono text-xs leading-relaxed"
-            placeholder={`Escreva ou gere aqui o conteúdo completo para ${activeFormat}...`}
+            className={`mt-1 w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-mono text-xs leading-relaxed ${
+              activeFormat === "REELS" ? "min-h-[240px]" : "min-h-[380px]"
+            }`}
+            placeholder={
+              activeFormat === "REELS"
+                ? "Etapa 1: texto/guia corrido nos 4 blocos (Gancho → Ponte → Desenvolvimento → Fechamento + CTA), sem marcações de câmera ou B-roll..."
+                : `Escreva ou gere aqui o conteúdo completo para ${activeFormat}...`
+            }
             value={currentText}
             onChange={(e) =>
               setContentTexts((prev) => ({
@@ -1026,6 +1232,110 @@ export function ContentWriterPanel({
             }
           />
         </div>
+
+        {activeFormat === "REELS" && (
+          <div className="space-y-5 pt-2 border-t border-zinc-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-50 rounded-xl p-3 border border-zinc-200">
+              <div>
+                <p className="text-xs font-bold text-zinc-900">
+                  Aprovação do Texto Base (Âncora para a Etapa 2)
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Escolha uma das opções da Etapa 1 ou edite livremente abaixo. A Etapa 2 decupa exatamente o texto aprovado aqui, palavra por palavra.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {/===\s*OPÇÃO\s*1/i.test(currentText) && (
+                  <button
+                    type="button"
+                    onClick={() => setApprovedScriptText(extractReelsOption(currentText, 1))}
+                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer transition"
+                  >
+                    Aprovar Opção 1 →
+                  </button>
+                )}
+                {/===\s*OPÇÃO\s*2/i.test(currentText) && (
+                  <button
+                    type="button"
+                    onClick={() => setApprovedScriptText(extractReelsOption(currentText, 2))}
+                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer transition"
+                  >
+                    Aprovar Opção 2 →
+                  </button>
+                )}
+                {currentText.trim() && !/===\s*OPÇÃO\s*1/i.test(currentText) && (
+                  <button
+                    type="button"
+                    onClick={() => setApprovedScriptText(currentText.trim())}
+                    className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer transition"
+                  >
+                    Usar rascunho acima como Aprovado →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-950">
+                    Texto / Guia Aprovado (Etapa 1 Fechada)
+                  </span>
+                  <span className="text-[11px] text-zinc-500">
+                    {approvedScriptText
+                      ? `${approvedScriptText.split(/\s+/).filter(Boolean).length} palavras · ~${Math.max(1, Math.round(approvedScriptText.split(/\s+/).filter(Boolean).length / 2.4))}s falados`
+                      : "Aguardando aprovação"}
+                  </span>
+                </div>
+                <textarea
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition min-h-[260px] font-mono text-xs leading-relaxed"
+                  placeholder="Aprove a Opção 1/2 ou cole/edite aqui a versão final aprovada antes de gerar a decupagem técnica..."
+                  value={approvedScriptText}
+                  onChange={(e) => setApprovedScriptText(e.target.value)}
+                />
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    disabled={!approvedScriptText.trim() || generatingStage2 || generating}
+                    onClick={() => void handleGenerateReelsBreakdown()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50 transition cursor-pointer"
+                  >
+                    <Sparkles size={14} className={generatingStage2 ? "animate-spin" : ""} />
+                    {generatingStage2
+                      ? "Decupando Etapa 2..."
+                      : productionBreakdown.trim()
+                        ? "Regenerar Etapa 2: Decupagem Técnica"
+                        : "Gerar Etapa 2: Decupagem Técnica"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-zinc-950">
+                    Decupagem Técnica & Guia de Produção (Etapa 2)
+                  </span>
+                  {productionBreakdown && (
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(productionBreakdown)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    >
+                      <Copy size={12} />
+                      Copiar Decupagem
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition min-h-[260px] font-mono text-xs leading-relaxed"
+                  placeholder="A tabela de decupagem (Tempo | Fala/Texto Verbatim | Cena/B-roll | Texto na tela), Guia de Gravação e Assets aparecerão aqui..."
+                  value={productionBreakdown}
+                  onChange={(e) => setProductionBreakdown(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-zinc-100 text-xs text-zinc-500">
           <span>{currentText ? `${currentText.split(/\s+/).filter(Boolean).length} palavras` : "0 palavras"}</span>

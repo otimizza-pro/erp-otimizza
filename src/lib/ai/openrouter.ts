@@ -1,4 +1,11 @@
-import {z} from "zod";
+import { z } from "zod";
+import {
+  AI_TEAM_A_DEFAULT_MODELS,
+  AI_TEAM_B_DEFAULT_MODELS,
+  getCachedAiModelOverrides,
+  getTeamModel,
+} from "./model-settings";
+import { recordAiExecution, type AiTelemetryContext } from "./telemetry";
 
 export class AiGenerationError extends Error {
   usage: {prompt_tokens?:number;completion_tokens?:number;cost?:number}|null=null;
@@ -9,10 +16,22 @@ export class AiGenerationError extends Error {
   }
 }
 
-export const contentModel = () => process.env.OPENROUTER_CONTENT_MODEL?.trim() || "openai/gpt-6.2-sol";
-export const strategyModel = () => process.env.OPENROUTER_STRATEGY_MODEL?.trim() || "openai/gpt-6.2-sol";
-export const adsModel = () => process.env.OPENROUTER_ADS_MODEL?.trim() || strategyModel();
-export const webModel = () => process.env.OPENROUTER_WEB_MODEL?.trim() || contentModel();
+export const contentModel = () =>
+  getCachedAiModelOverrides()?.contentModel?.trim() ||
+  process.env.OPENROUTER_CONTENT_MODEL?.trim() ||
+  "openai/gpt-6.2-sol";
+export const strategyModel = () =>
+  getCachedAiModelOverrides()?.strategyModel?.trim() ||
+  process.env.OPENROUTER_STRATEGY_MODEL?.trim() ||
+  "openai/gpt-6.2-sol";
+export const adsModel = () =>
+  getCachedAiModelOverrides()?.adsModel?.trim() ||
+  process.env.OPENROUTER_ADS_MODEL?.trim() ||
+  strategyModel();
+export const webModel = () =>
+  getCachedAiModelOverrides()?.webModel?.trim() ||
+  process.env.OPENROUTER_WEB_MODEL?.trim() ||
+  contentModel();
 
 export const STRATEGY_TEMPERATURE = 0.3;
 export const CONTENT_TEMPERATURE = 0.7;
@@ -84,29 +103,21 @@ const responseSchema = z.object({
   })).min(1)
 });
 
-export const AI_TEAM_A_DEFAULTS = [
-  "google/gemini-3.8-flash",
-  "openai/gpt-5",
-  "google/gemma-4-26b-a4b-it:free",
-  "nvidia/nemotron-3.5-lightning:free",
-] as const;
+export const AI_TEAM_A_DEFAULTS = AI_TEAM_A_DEFAULT_MODELS;
+export const AI_TEAM_B_DEFAULTS = AI_TEAM_B_DEFAULT_MODELS;
 
-export const AI_TEAM_B_DEFAULTS = [
-  "anthropic/claude-sonnet-5.5",
-  "meta-llama/llama-4-maverick",
-  "particle-ai/particle-1:free",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
-] as const;
+export const autoRouterModel = () =>
+  getCachedAiModelOverrides()?.autoRouterModel?.trim() ||
+  process.env.OPENROUTER_AUTO_ROUTER_MODEL?.trim() ||
+  "openrouter/auto";
 
-export const autoRouterModel = () => process.env.OPENROUTER_AUTO_ROUTER_MODEL?.trim() || "openrouter/auto";
+export { getTeamModel };
 
 export function getAiFallbackModels(): string[] {
   const envModels: string[] = [];
   for (const team of ["A", "B"] as const) {
-    const defaults = team === "A" ? AI_TEAM_A_DEFAULTS : AI_TEAM_B_DEFAULTS;
     for (let i = 0; i < 4; i++) {
-      const envVal = process.env[`OPENROUTER_HEADLINE_TEAM_${team}_${i + 1}_MODEL`]?.trim();
-      envModels.push(envVal || defaults[i]);
+      envModels.push(getTeamModel(team, i));
     }
   }
   envModels.push(autoRouterModel());
@@ -129,6 +140,7 @@ export interface GenerateWithOpenRouterInput {
   reasoningEffort?: "low" | "medium" | "high";
   disableThinking?: boolean;
   disableFallback?: boolean;
+  telemetry?: AiTelemetryContext;
 }
 
 async function generateSingleModel(
@@ -239,13 +251,27 @@ async function generateSingleModel(
 }
 
 export async function generateWithOpenRouter(input: GenerateWithOpenRouterInput) {
+  const startedAt = Date.now();
   const key = input.customApiKey?.trim() || process.env.OPENROUTER_API_KEY?.trim();
-  if (!key)
-    throw new AiGenerationError(
+  if (!key) {
+    const missingErr = new AiGenerationError(
       "AI_KEY_MISSING",
       "Chave do OpenRouter não configurada. Preencha OPENROUTER_API_KEY no servidor e reinicie a aplicação.",
       503
     );
+    await recordAiExecution({
+      telemetry: input.telemetry,
+      requestedModel: input.model,
+      actualModel: null,
+      usedFallback: false,
+      attemptCount: 1,
+      status: "ERROR",
+      errorCode: missingErr.code,
+      errorMessage: missingErr.message,
+      durationMs: Date.now() - startedAt,
+    });
+    throw missingErr;
+  }
 
   const modelsToTry = input.disableFallback
     ? [input.model]
@@ -257,7 +283,19 @@ export async function generateWithOpenRouter(input: GenerateWithOpenRouterInput)
   for (let i = 0; i < modelsToTry.length; i++) {
     const currentModel = modelsToTry[i];
     try {
-      return await generateSingleModel(currentModel, input, key, perAttemptTimeout);
+      const response = await generateSingleModel(currentModel, input, key, perAttemptTimeout);
+      await recordAiExecution({
+        telemetry: input.telemetry,
+        requestedModel: input.model,
+        actualModel: response.model || currentModel,
+        usedFallback: i > 0 || (Boolean(response.model) && response.model !== input.model),
+        attemptCount: i + 1,
+        status: "SUCCESS",
+        durationMs: Date.now() - startedAt,
+        usage: response.usage,
+        providerRequestId: response.providerRequestId,
+      });
+      return response;
     } catch (error) {
       const aiErr =
         error instanceof AiGenerationError
@@ -266,6 +304,18 @@ export async function generateWithOpenRouter(input: GenerateWithOpenRouterInput)
       lastError = aiErr;
 
       if (NON_RETRYABLE_AI_CODES.has(aiErr.code) || i === modelsToTry.length - 1) {
+        await recordAiExecution({
+          telemetry: input.telemetry,
+          requestedModel: input.model,
+          actualModel: aiErr.actualModel || currentModel,
+          usedFallback: i > 0,
+          attemptCount: i + 1,
+          status: "ERROR",
+          errorCode: aiErr.code,
+          errorMessage: aiErr.message,
+          durationMs: Date.now() - startedAt,
+          usage: aiErr.usage,
+        });
         throw aiErr;
       }
 

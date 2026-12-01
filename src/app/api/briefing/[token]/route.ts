@@ -228,6 +228,11 @@ Confira sem imprimir: (1) uma única pergunta; (2) zero jargão e zero **; (3) e
       model: strategyModel(),
       temperature: 0.45,
       maxTokens: 1400,
+      telemetry: {
+        feature: "briefing",
+        operation: "assistant_reply",
+        roleKey: "strategy",
+      },
       messages: [
         { role: "system", content: systemPrompt },
         {
@@ -418,6 +423,11 @@ FORMATO:
   try {
     const res = await generateWithOpenRouter({
       model: strategyModel(),
+      telemetry: {
+        feature: "briefing",
+        operation: "suggest_options",
+        roleKey: "strategy",
+      },
       messages: [
         {
           role: "system",

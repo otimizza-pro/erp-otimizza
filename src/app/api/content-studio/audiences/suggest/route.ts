@@ -159,6 +159,12 @@ export async function POST(request: Request) {
       temperature: 0.5,
       reasoningEffort: "low",
       maxTokens: 18000,
+      telemetry: {
+        feature: "audiences",
+        operation: "suggest_audiences",
+        roleKey: "strategy",
+        clientId: data.clientId,
+      },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: clientContextPrompt(context) },

@@ -97,6 +97,12 @@ export async function POST(request: NextRequest) {
         temperature: STRATEGY_TEMPERATURE,
         reasoningEffort: "low",
         maxTokens: 12000,
+        telemetry: {
+          feature: "topics",
+          operation: "generate_macro",
+          roleKey: "strategy",
+          clientId: context.companyId,
+        },
         messages: [
           {
             role: "system",
@@ -248,6 +254,12 @@ Retorne SOMENTE um array JSON válido, cru, sem markdown, sem cercas de código,
       temperature: STRATEGY_TEMPERATURE,
       reasoningEffort: "low",
       maxTokens: 8000,
+      telemetry: {
+        feature: "topics",
+        operation: "generate_micro",
+        roleKey: "strategy",
+        clientId: context.companyId,
+      },
       messages: [
         {
           role: "system",

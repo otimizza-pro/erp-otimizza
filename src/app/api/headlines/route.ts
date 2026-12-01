@@ -58,11 +58,27 @@ export async function POST(request:Request) {
    case "PRESENT":await service.presentCandidates(b.ids,user.id);break;
    case "SELECT":return Response.json({contentId:await service.selectCandidate(b.id,user.id)});
    case "HUMAN":return Response.json({id:await service.createHuman(b.roundId,user.id,b.headline,b.subheadline,b.inspiredBy)});
-   case "BRAINSTORM":return Response.json({ideas:await service.brainstorm(b.id,user.id,b.direction)});
+   case "BRAINSTORM":
+    return Response.json(
+     {
+      success: false,
+      error: "Ação legada desativada. Utilize POST /api/headlines/brainstorm.",
+      successor: "/api/headlines/brainstorm",
+     },
+     { status: 410 },
+    );
    case "STYLE_SAVE":await service.saveStyle(b.clientId,user.id,b.format,b.guidance);break;
    case "STYLE_SUGGEST":return Response.json({guidance:await service.summarizeStyle(b.clientId,user.id,b.format)});
    case "MEASURE":await service.measurements(b.id,user.id,b.data);break;
-   case "RECOMMEND":return Response.json(await service.recommendBrief(b.id,user.id));
+   case "RECOMMEND":
+    return Response.json(
+     {
+      success: false,
+      error: "Ação legada desativada. O brief editorial é preenchido automaticamente pelo Brainstorm e Calendário.",
+      successor: "/api/headlines/brainstorm",
+     },
+     { status: 410 },
+    );
    case "EXPERIMENT":await service.createExperiment(user.id,b.data);break;
    case "EXPERIMENT_STATUS":await service.finishExperiment(user.id,b.id,b.status,b.conclusion);break;
   }

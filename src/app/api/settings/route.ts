@@ -2,6 +2,13 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db/pool";
 import { requireAdminUser } from "@/lib/auth/require-auth";
+import {
+  AI_MODELS_SETTINGS_KEY,
+  aiModelsSettingsSchema,
+  emptyAiModelsSettings,
+  getEnvAiModelDefaults,
+  setAiModelOverridesCache,
+} from "@/lib/ai/model-settings";
 
 const AGENCY_KEY = "agency_profile";
 const TAGS_KEY = "agency_tags";
@@ -24,6 +31,7 @@ const putSchema = z.object({
       })
     )
     .optional(),
+  aiModels: aiModelsSettingsSchema.optional(),
 });
 
 const defaultAgency = {
@@ -45,12 +53,15 @@ export async function GET() {
   try {
     const res = await query<{ key: string; value: unknown }>(
       `SELECT key, value FROM public.erp_settings WHERE key = ANY($1::text[])`,
-      [[AGENCY_KEY, TAGS_KEY]]
+      [[AGENCY_KEY, TAGS_KEY, AI_MODELS_SETTINGS_KEY]]
     );
     const map = new Map(res.rows.map((r) => [r.key, r.value]));
+    const parsedAiModels = aiModelsSettingsSchema.safeParse(map.get(AI_MODELS_SETTINGS_KEY));
     return NextResponse.json({
       agency: map.get(AGENCY_KEY) ?? defaultAgency,
       tags: Array.isArray(map.get(TAGS_KEY)) ? map.get(TAGS_KEY) : defaultTags,
+      aiModels: parsedAiModels.success ? parsedAiModels.data : emptyAiModelsSettings,
+      aiModelDefaults: getEnvAiModelDefaults(),
     });
   } catch (err) {
     console.error("Erro ao carregar configurações:", err);
@@ -82,6 +93,15 @@ export async function PUT(request: Request) {
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
         [TAGS_KEY, JSON.stringify(body.data.tags)]
       );
+    }
+    if (body.data.aiModels) {
+      await query(
+        `INSERT INTO public.erp_settings (key, value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [AI_MODELS_SETTINGS_KEY, JSON.stringify(body.data.aiModels)]
+      );
+      setAiModelOverridesCache(body.data.aiModels);
     }
     return NextResponse.json({ success: true });
   } catch (err) {

@@ -71,6 +71,9 @@ export async function PUT(
         published_url = CASE WHEN $26::boolean THEN NULLIF(btrim($27::text), '') ELSE published_url END,
         editorial_brief = COALESCE($15::jsonb, editorial_brief),
         format_config = COALESCE($28::jsonb, format_config),
+        approved_script_text = COALESCE($29, approved_script_text),
+        production_breakdown = COALESCE($30, production_breakdown),
+        reels_category = COALESCE($31, reels_category),
         headline_brief = CASE WHEN headline_brief IS NOT NULL THEN headline_brief || $16::jsonb ELSE headline_brief END,
         headline_content_stale = CASE
           WHEN (headline_brief IS NOT NULL AND headline_brief IS DISTINCT FROM headline_brief || $16::jsonb OR $3::text IS NOT NULL AND selected_headline IS DISTINCT FROM $3)
@@ -158,6 +161,11 @@ export async function PUT(
       body.publishedUrl !== undefined,
       typeof body.publishedUrl === "string" ? body.publishedUrl : null,
       body.formatConfig && typeof body.formatConfig === "object" ? JSON.stringify(body.formatConfig) : null,
+      typeof body.approvedScriptText === "string" ? body.approvedScriptText : null,
+      typeof body.productionBreakdown === "string" ? body.productionBreakdown : null,
+      typeof body.reelsCategory === "string" && ["TALKING_HEAD", "VOICE_OVER", "TELA_VERDE_REACT", "VOX_POP", "B_ROLL_MUDO", "ASMR", "MOTION_INFOGRAFICO"].includes(body.reelsCategory)
+        ? body.reelsCategory
+        : null,
     ]);
       if(result.rowCount&&Object.keys(sharedPatch).length)await db.query('UPDATE headline_workspaces SET brief=brief || $2::jsonb,revision=revision+1,updated_at=NOW() WHERE content_id=$1',[id,JSON.stringify(sharedPatch)]);
       return result;

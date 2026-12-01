@@ -1,6 +1,8 @@
 import { query, withTransaction } from "@/lib/db/pool";
 import { loadAiClientContext } from "@/lib/ai/client-context";
 import { generateWithOpenRouter, strategyModel, parseAiJson } from "@/lib/ai/openrouter";
+import { getTeamModel, refreshAiModelOverrides } from "@/lib/ai/model-settings";
+import { extractForbiddenPhrases } from "./prompt";
 import {
   COMMUNICATION_ATTENTION_MECHANISMS,
   computePriorityQuadrant,
@@ -407,6 +409,7 @@ export async function generateBrainstormIdeas(
   loadedContext?: Awaited<ReturnType<typeof loadAiClientContext>>,
   onTokens?: (tokens: number) => void,
 ) {
+  await refreshAiModelOverrides();
   const count = Math.min(Math.max(input.count || 5, 1), 10);
   const mode = input.mode || "PILLARS";
   const external = mode !== "PILLARS" && mode !== "FREE";
@@ -582,14 +585,14 @@ export async function generateBrainstormIdeas(
         ...(input.team === "A" || input.team === "BOTH" || !input.team
           ? TEAM_A_FALLBACKS.map((fb, idx) => ({
               team: "A" as const,
-              model: process.env[`OPENROUTER_HEADLINE_TEAM_A_${idx + 1}_MODEL`]?.trim() || fb,
+              model: getTeamModel("A", idx, fb),
               slotIndex: idx,
             }))
           : []),
         ...(input.team === "B" || input.team === "BOTH" || !input.team
           ? TEAM_B_FALLBACKS.map((fb, idx) => ({
               team: "B" as const,
-              model: process.env[`OPENROUTER_HEADLINE_TEAM_B_${idx + 1}_MODEL`]?.trim() || fb,
+              model: getTeamModel("B", idx, fb),
               slotIndex: idx,
             }))
           : []),
@@ -617,6 +620,13 @@ export async function generateBrainstormIdeas(
         reasoningEffort: "low",
         temperature: 0.7,
         disableFallback: !isSingleTest,
+        telemetry: {
+          feature: "brainstorm",
+          operation: isSingleTest ? "single_test" : "round1_generate",
+          roleKey: isSingleTest ? "strategy" : entry.team === "A" ? "team_a" : "team_b",
+          clientId: input.clientId,
+          userId: input.userId,
+        },
         messages: [
           { role: "system", content: systemInstruction },
           { role: "user", content: userContent },
@@ -645,9 +655,7 @@ export async function generateBrainstormIdeas(
       // Rodada 2: Auditoria Anti-IA pelo Time Oposto
       const reviewerTeam: "A" | "B" = entry.team === "A" ? "B" : "A";
       const reviewerFallbacks = reviewerTeam === "A" ? TEAM_A_FALLBACKS : TEAM_B_FALLBACKS;
-      const reviewerModel =
-        process.env[`OPENROUTER_HEADLINE_TEAM_${reviewerTeam}_${entry.slotIndex + 1}_MODEL`]?.trim() ||
-        reviewerFallbacks[entry.slotIndex];
+      const reviewerModel = getTeamModel(reviewerTeam, entry.slotIndex, reviewerFallbacks[entry.slotIndex]);
 
       let critique: z.infer<typeof critiqueSchema> | null = null;
       let actualReviewerModel = reviewerModel;
@@ -658,6 +666,13 @@ export async function generateBrainstormIdeas(
           maxTokens: 1200,
           reasoningEffort: "low",
           temperature: 0.2,
+          telemetry: {
+            feature: "brainstorm",
+            operation: "round2_critique",
+            roleKey: reviewerTeam === "A" ? "team_a" : "team_b",
+            clientId: input.clientId,
+            userId: input.userId,
+          },
           messages: [
             { role: "system", content: ROUND2_AUDIT_SYSTEM_PROMPT },
             {
@@ -732,6 +747,13 @@ Você receberá suas ideias iniciais, a crítica do revisor (nota, reason, sugge
           maxTokens: 8000,
           reasoningEffort: "low",
           temperature: 0.4,
+          telemetry: {
+            feature: "brainstorm",
+            operation: "round3_refine",
+            roleKey: entry.team === "A" ? "team_a" : "team_b",
+            clientId: input.clientId,
+            userId: input.userId,
+          },
           messages: [
             { role: "system", content: refineSystemPrompt },
             {
@@ -1118,6 +1140,12 @@ export async function enhanceManualIdeaHook(params: {
     temperature: 0.6,
     reasoningEffort: "low",
     maxTokens: 1200,
+    telemetry: {
+      feature: "brainstorm",
+      operation: "enhance_manual_hook",
+      roleKey: "strategy",
+      clientId: params.clientId,
+    },
     messages: [
       {
         role: "system",
@@ -1374,6 +1402,8 @@ export async function convertIdeaToHeadlines(
       bigIdea: idea.title,
       offer: resolvedOfferName,
       themeId: resolvedThemeId,
+      macroTopicId: idea.macro_topic_id || null,
+      microTopicId: idea.micro_topic_id || null,
       format: resolvedHeadlineFormat,
       placement: resolvedPlacement,
       audience: resolvedAudience,
@@ -1388,6 +1418,7 @@ export async function convertIdeaToHeadlines(
       goal: String(projectEditorialBrief?.goal || idea.goal || ""),
       tone: resolvedTone,
       cta: resolvedCta,
+      requiredWords: Array.isArray(dna.mandatory_terms) ? dna.mandatory_terms.join("; ") : "",
       forbiddenWords: Array.isArray(dna.forbidden_words) ? dna.forbidden_words.join("; ") : "",
       angles: idea.angle ? [idea.angle] : ["Benefício"],
       structures: ["Curiosidade", "Pergunta"],
@@ -1617,18 +1648,6 @@ function suggestFocusFallback(
   return candidates.slice(0, 3);
 }
 
-function extractForbiddenPhrases(rawEntry: unknown): string[] {
-  const raw = String(rawEntry || "").trim();
-  if (!raw) return [];
-  const beforeDash = raw.split(/\s+[—–-]\s+/)[0] || raw;
-  const quoted = Array.from(beforeDash.matchAll(/"([^"]{2,})"/g)).map((m) => m[1].trim().toLowerCase());
-  if (quoted.length > 0) return quoted;
-  return beforeDash
-    .split(/[,/]/)
-    .map((part) => part.replace(/^["'“”]+|["'“”]+$/g, "").trim().toLowerCase())
-    .filter((part) => part.length >= 2);
-}
-
 function containsForbiddenTerm(text: string, forbiddenWords: unknown): boolean {
   if (!Array.isArray(forbiddenWords) || forbiddenWords.length === 0) return false;
   const hay = text.toLowerCase();
@@ -1706,6 +1725,12 @@ export async function suggestFocus(
       temperature: 0.5,
       reasoningEffort: "low",
       maxTokens: 2500,
+      telemetry: {
+        feature: "brainstorm",
+        operation: "suggest_focus",
+        roleKey: "strategy",
+        clientId,
+      },
       messages: [
         { role: "system", content: SUGGEST_FOCUS_SYSTEM_PROMPT },
         {
@@ -1966,6 +1991,12 @@ export async function lapidateIdea(clientId: string, ideaId: string): Promise<Br
     temperature: 0.4,
     reasoningEffort: "low",
     maxTokens: 4000,
+    telemetry: {
+      feature: "brainstorm",
+      operation: "lapidate_idea",
+      roleKey: "strategy",
+      clientId,
+    },
     messages: [
       {
         role: "system",
@@ -2343,6 +2374,13 @@ export async function generateIdeasWithTechnique(params: {
     temperature,
     reasoningEffort: "low",
     maxTokens: 6000,
+    telemetry: {
+      feature: "brainstorm",
+      operation: `technique_${params.technique.toLowerCase()}`,
+      roleKey: "strategy",
+      clientId: params.clientId,
+      userId: params.userId,
+    },
     messages: [
       { role: "system", content: buildTechniqueSystemPrompt(params.technique, 4) },
       { role: "user", content: JSON.stringify(basePayload) },
@@ -2377,6 +2415,13 @@ export async function generateIdeasWithTechnique(params: {
         temperature,
         reasoningEffort: "low",
         maxTokens: 4000,
+        telemetry: {
+          feature: "brainstorm",
+          operation: `technique_${params.technique.toLowerCase()}_retry`,
+          roleKey: "strategy",
+          clientId: params.clientId,
+          userId: params.userId,
+        },
         messages: [
           { role: "system", content: buildTechniqueSystemPrompt(params.technique, missingCount) },
           {

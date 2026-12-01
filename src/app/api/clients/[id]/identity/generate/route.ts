@@ -190,6 +190,12 @@ ${field.instruction}`;
       model: strategyModel(),
       temperature: isImproveMode ? 0.25 : 0.45,
       maxTokens: 2500,
+      telemetry: {
+        feature: "brand_identity",
+        operation: input.data.field,
+        roleKey: "strategy",
+        clientId: id,
+      },
       messages: [
         {
           role: "system",

@@ -1,6 +1,6 @@
 import {z} from "zod";
 import type {AiClientContext} from "@/lib/ai/client-context";
-import {AiGenerationError} from "@/lib/ai/openrouter";
+import {AiGenerationError} from "@/lib/ai/errors";
 export const FUNNEL_STAGES={TOP:"Topo · descoberta",MIDDLE:"Meio · consideração",BOTTOM:"Fundo · decisão",AFTER_SALE:"Pós-venda · relacionamento"} as const;
 export const JOURNEY_STAGES={DISCOVERY:"Aprendizado e descoberta",PROBLEM:"Reconhecimento da necessidade",CONSIDERATION:"Consideração de soluções",DECISION:"Decisão de contratação ou compra",RETENTION:"Uso, relacionamento e fidelização"} as const;
 export const contentBriefSchema=z.object({themeId:z.string().uuid(),speaker:z.string().trim().min(1).max(300),voice:z.string().trim().min(1).max(300),audience:z.string().trim().min(1).max(1500),funnel:z.enum(["TOP","MIDDLE","BOTTOM","AFTER_SALE"]),journey:z.enum(["DISCOVERY","PROBLEM","CONSIDERATION","DECISION","RETENTION"]),goal:z.string().trim().min(3).max(1000),pain:z.string().trim().min(1).max(2000),tone:z.string().trim().min(1).max(500),cta:z.string().trim().min(1).max(1000),macroTopicId:z.string().uuid().nullable().optional(),microTopicId:z.string().uuid().nullable().optional(),hookType:z.enum(["SEASONAL","NEWS","TREND","CAMPAIGN"]).nullable().optional(),hookLabel:z.string().trim().max(300).nullable().optional()});

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AiGenerationError } from "./errors";
 import {
   AI_TEAM_A_DEFAULT_MODELS,
   AI_TEAM_B_DEFAULT_MODELS,
@@ -7,14 +8,7 @@ import {
 } from "./model-settings";
 import { recordAiExecution, type AiTelemetryContext } from "./telemetry";
 
-export class AiGenerationError extends Error {
-  usage: {prompt_tokens?:number;completion_tokens?:number;cost?:number}|null=null;
-  actualModel?:string;
-  constructor(public code:string, message:string, public status=502){
-    super(message);
-    this.name="AiGenerationError";
-  }
-}
+export { AiGenerationError };
 
 export const contentModel = () =>
   getCachedAiModelOverrides()?.contentModel?.trim() ||

@@ -1218,6 +1218,7 @@ function Workspace({ clientId, companyName, projectPost }: {
           : selectedOffer
           ? catalogOffers.find((o) => o.id === selectedOffer)?.name
           : undefined;
+      const activeOfferId = selectedOffer && selectedOffer !== "custom" ? selectedOffer : undefined;
       const res = await fetch("/api/headlines/brainstorm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1225,6 +1226,9 @@ function Workspace({ clientId, companyName, projectPost }: {
           action: "SUGGEST_FOCUS",
           clientId,
           offerName: activeOfferName,
+          offerId: activeOfferId,
+          macroTopicId: selectedMacroId || undefined,
+          microTopicId: selectedMicroId || undefined,
         }),
       });
       const data = await res.json();

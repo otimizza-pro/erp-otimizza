@@ -5,9 +5,12 @@ import { Sparkles, X } from "lucide-react";
 interface Audience {
   name: string;
   description: string;
+  demographics?: string;
+  digitalBehavior?: string;
   painPoints: string[];
   desires: string[];
   objections: string[];
+  catalogItemIds?: string[];
 }
 
 export function AudienceAiPlanner({
@@ -74,7 +77,7 @@ export function AudienceAiPlanner({
           ? {
               ...item,
               [field]:
-                field === "name" || field === "description"
+                field === "name" || field === "description" || field === "demographics" || field === "digitalBehavior"
                   ? value
                   : value.split("\n").filter(Boolean),
             }
@@ -145,6 +148,8 @@ export function AudienceAiPlanner({
                   [
                     ["name", "Nome"],
                     ["description", "Descrição"],
+                    ["demographics", "Perfil / Contexto"],
+                    ["digitalBehavior", "Comportamento Digital"],
                     ["painPoints", "Dores (uma por linha)"],
                     ["desires", "Desejos"],
                     ["objections", "Objeções"],
@@ -153,13 +158,18 @@ export function AudienceAiPlanner({
                   <label key={key} className="block text-xs font-semibold text-zinc-700">
                     {label}
                     <textarea
-                      rows={key === "name" ? 1 : 3}
+                      rows={key === "name" ? 1 : key === "demographics" || key === "digitalBehavior" ? 2 : 3}
                       className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white p-2 text-xs text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      value={Array.isArray(item[key]) ? (item[key] as string[]).join("\n") : item[key]}
+                      value={Array.isArray(item[key]) ? (item[key] as string[]).join("\n") : (item[key] || "")}
                       onChange={(e) => update(index, key, e.target.value)}
                     />
                   </label>
                 ))}
+                {item.catalogItemIds && item.catalogItemIds.length > 0 && (
+                  <p className="text-[11px] font-medium text-emerald-700">
+                    Vínculo sugerido com {item.catalogItemIds.length} oferta(s) do catálogo.
+                  </p>
+                )}
                 <button
                   type="button"
                   className="text-xs text-rose-600 hover:text-rose-800 font-medium cursor-pointer"

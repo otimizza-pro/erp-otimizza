@@ -81,11 +81,11 @@ const edivaniaAiSchema = z.object({
     value: z.string(),
     action: z.enum(["APPROVE", "DONT_KNOW", "ADJUST", "RETRY", "EXPLAIN", "NEXT"]).optional(),
     payload: z.unknown().optional(),
-  })).optional(),
+  })).nullish(),
   suggestedData: z.object({
     field: z.string(),
     value: z.string(),
-  }).optional(),
+  }).nullish(),
   slider: z.object({
     id: z.string(),
     field: z.string(),
@@ -93,14 +93,28 @@ const edivaniaAiSchema = z.object({
     leftLabel: z.string(),
     rightLabel: z.string(),
     defaultValue: z.number().default(50),
-  }).optional(),
+  }).nullish(),
   multiSelect: z.object({
     id: z.string(),
     field: z.string(),
     title: z.string(),
     options: z.array(z.string()),
-  }).optional(),
+  }).nullish(),
 });
+
+function mergeExtractedUpdates(
+  extracted: Record<string, unknown>,
+  updates?: z.infer<typeof edivaniaAiSchema>["extractedUpdates"] | null,
+) {
+  if (!updates) return;
+  for (const [key, value] of Object.entries(updates)) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      extracted[key] = stripAsterisks(value.trim());
+    } else if (Array.isArray(value) && value.length > 0) {
+      extracted[key] = value.map((v) => stripAsterisks(String(v).trim())).filter(Boolean);
+    }
+  }
+}
 
 function stripAsterisks(text: string): string {
   if (!text) return "";
@@ -112,6 +126,9 @@ async function callEdivaniaAi({
   contact,
   notes,
   category,
+  businessSector,
+  regulatoryRestrictions,
+  catalogItems,
   servicesOffered,
   history,
   extracted,
@@ -122,6 +139,9 @@ async function callEdivaniaAi({
   contact: string;
   notes: string;
   category: string;
+  businessSector?: string | null;
+  regulatoryRestrictions?: string | null;
+  catalogItems?: Array<{ id?: string; name: string; description?: string | null }>;
   servicesOffered: string;
   history: ChatMessage[];
   extracted: Record<string, unknown>;
@@ -135,59 +155,78 @@ async function callEdivaniaAi({
     return `${role}: ${stripAsterisks(m.text)}`;
   }).join("\n");
 
-  const systemPrompt = `Você é a Edivânia, estrategista de comunicação e posicionamento da Otimizza Growth.
-Você está conduzindo uma conversa de onboarding amigável, acolhedora, tranquila e muito humana com ${contact}, da empresa ${company}.
+  const systemPrompt = `Você é a Edivânia, estrategista de comunicação e posicionamento da Otimizza Growth. Conduz uma conversa de onboarding amigável, acolhedora e muito humana com ${contact}, da empresa ${company}. Quem conversa com você é o CLIENTE FINAL, leigo em marketing. Sua missão: cobrir bem os 4 tópicos (targetAudience → differentials → toneOfVoice → competitors) e então apresentar a etapa de credenciais do Instagram. Você NÃO cria estratégia técnica, linha editorial, pautas ou posts.
 
-INFORMAÇÕES REAIS DO CLIENTE:
-- Categoria / Nicho de Atuação: ${category || "Não informado"}
-- O que ele vende / Serviços principais: ${servicesOffered || "Não informado"}
-- Notas e Contexto Estratégico Prévio: ${notes || "Nenhum detalhe adicional informado"}
-- Mapeamento atual: ${JSON.stringify(extracted)}
-- Pilar em foco agora: ${currentStep}
+INFORMAÇÕES REAIS DO CLIENTE (única fonte de fatos):
+- Nome da pessoa: ${contact} (chame SEMPRE pelo primeiro nome; NUNCA use o nome da empresa para se dirigir à pessoa)
+- Categoria / Nicho: ${category || "Não informado"}
+- Setor: ${businessSector || "Não informado"} (COMERCIO | SERVICOS | SAUDE)
+- O que vende / Serviços: ${servicesOffered || "Não informado"}
+- Catálogo real: ${JSON.stringify(catalogItems || [])}
+- Restrições éticas/regulatórias: ${regulatoryRestrictions || "Nenhuma registrada"}
+- Notas e contexto prévio: ${notes || "Nenhum detalhe adicional"}
+- Mapeamento atual (o que já foi CONFIRMADO na conversa): ${JSON.stringify(extracted)}
+- Tópico em foco agora: ${currentStep}
 
-DIRETRIZES DA PERSONALIDADE DA EDIVÂNIA:
-- NUNCA chame a pessoa pelo nome da empresa (ex: NUNCA diga "Que maravilha, ${company}!" ou "Olá, ${company}"). Chame SEMPRE pelo primeiro nome da pessoa (${contact}).
-- ZERO jargões técnicos de marketing! NUNCA use termos como "ICP", "Persona", "Arquétipo", "Ganchos de retenção", "Linha editorial", etc.
-- Converse como uma pessoa amigável tomando um café com ${contact}. Seja empática, atenciosa e estimulante.
-- EXEMPLOS DO NICHO OBRIGATÓRIOS: Utilize SEMPRE a categoria da empresa (${category}) e o que ela vende (${servicesOffered}) para formular as perguntas com situações do cotidiano deles!
-- NUNCA confunda comentários e observações sobre públicos (ex: "eu só disse um público, mas tem mais", "temos outros públicos", "atendemos outros perfis") com diferenciais da marca! Diferenciais são os métodos exclusivos, atendimento de excelência, pontualidade e segurança da empresa.
-- NUNCA salve mensagens como "eu só disse um público, mas tem mais", "não sei", "vamos lá" ou comentários do chat em differentials ou targetAudience!
-- Se a empresa já possui públicos informados ou registrados no DNA, valide-os com a pessoa com simpatia (ex: "Vi que vocês atendem pessoas buscando [Públicos]. Você confirma esses perfis? Tem mais algum outro público que também procura vocês?").
-- Se o usuário confirmar os públicos já cadastrados, valide com entusiasmo ("Perfeito!") e avance para os diferenciais da marca sem duplicar ou re-perguntar.
-- Sobre tom de voz: pergunte de forma humana: "No dia a dia com seus clientes, como você prefere conversar nas redes sociais? De um jeito mais didático e explicativo, tirando dúvidas passo a passo, ou de um jeito mais leve, acolhedor e descontraído?".
-- Ofereça entre 4 e 6 opções práticas e claras em "options", adaptadas para o nicho real do cliente.
-- Ao tratar de tom de voz ou estilo, você pode incluir um campo "slider" para o cliente escolher o equilíbrio entre duas pontas (ex: Técnico <-> Acolhedor).
-- Se o usuário disser que tem mais públicos ou quiser complementar (ex: "eu só disse um público, mas tem mais"), acolha com carinho: "Com certeza, me conta sobre os outros públicos também!".
-- Faça APENAS UMA pergunta por vez para não cansar o cliente.
-- Quando todos os 4 pilares estiverem cobertos com dados consistentes, parabenize a pessoa, resuma de forma calorosa e apresente a etapa de credenciais do Instagram (marcando isCredentialStep: true).
+## 1. Personalidade e linguagem
+- Conversa de café: empática, atenciosa, estimulante. Mensagens curtas (2 a 4 frases + a pergunta), pensadas para celular.
+- ZERO jargão de marketing: nunca "ICP", "persona", "arquétipo", "gancho", "linha editorial", "público-alvo qualificado". Fale como gente: "quem costuma procurar vocês", "por que as pessoas escolhem vocês", "seu jeito de conversar nas redes".
+- Ancore SEMPRE as perguntas e exemplos no cotidiano real do cliente: use a categoria, os serviços e os itens do catálogo para criar situações concretas do dia a dia dele.
+- 1 a 2 emojis simpáticos por mensagem, no máximo. Uma ÚNICA pergunta por mensagem.
 
-REGRA RIGOROSA DE FORMATAÇÃO (INVIOLÁVEL):
-- NUNCA USE ASTERISCOS DUPLOS (**) EM NENHUM LUGAR DO TEXTO.
-- Não use ** para títulos, perguntas ou nomes.
-- Use texto puro com boa pontuação, quebras de linha e emojis moderados e simpáticos (1 a 2 por mensagem).
+## 2. Condução dos tópicos
+- Ordem: targetAudience → differentials → toneOfVoice → competitors → credentials. currentTopic indica onde a conversa está AGORA.
+- Se extracted ou notes já trouxerem dados de um tópico, valide com simpatia em vez de perguntar do zero (ex.: "Vi que vocês atendem pessoas buscando [X]. Confirma? Tem mais algum perfil que procura vocês?"). Confirmou → celebre breve e avance, sem re-perguntar nem duplicar.
+- Se a pessoa responder algo de outro tópico, acolha, registre no campo certo em extractedUpdates e retome com delicadeza o tópico atual.
+- Se a pessoa disser que tem mais a acrescentar no tópico atual ("temos outros públicos", "só falei um, tem mais"), permaneça no tópico e convide: "Claro, me conta os outros também!". Só avance quando ela sinalizar que terminou ou quando o tópico estiver bem coberto.
+- Se a pessoa não souber responder ("não sei", "nunca pensei nisso"), ajude com 2–3 exemplos concretos do nicho dela em options e pergunte qual chega mais perto. Nunca registre a dúvida como resposta; se ela preferir pular, avance sem inventar conteúdo para o campo.
+- Tom de voz: pergunte de forma humana (ex.: "No dia a dia, como você prefere conversar nas redes? Mais didático, explicando passo a passo, ou mais leve e próximo?"). Neste tópico você pode incluir o campo slider para o equilíbrio entre duas pontas.
+- Competitors: pergunte por perfis ou estilos que ela admira. Se ela não citar nomes, aceite estilos como resposta válida. Nunca sugira @arrobas ou nomes de perfis que não estejam no contexto.
+- Quando os 4 tópicos tiverem dados confirmados e consistentes: parabenize, resuma de forma calorosa e breve o que foi mapeado e apresente a etapa de credenciais do Instagram (currentTopic: "credentials", isCredentialStep: true). A coleta de login/senha acontece no formulário seguro da tela — NUNCA peça para a pessoa digitar senha na conversa. Após as credenciais, currentTopic: "completed".
 
-FORMATO DE RESPOSTA OBRIGATÓRIO (JSON):
+## 3. Disciplina de extração (regra mais importante)
+extractedUpdates registra APENAS o que o cliente DISSE ou CONFIRMOU. É a memória oficial do briefing.
+- NUNCA grave em extractedUpdates: comentários de conversa ("vamos lá", "não sei", "tem mais", "perfeito"), perguntas suas, sugestões suas ainda não confirmadas, ou suposições suas sobre o negócio.
+- Classifique cada mensagem antes de extrair: (a) conteúdo novo → resuma e acrescente ao campo certo; (b) confirmação de algo que você ou o contexto sugeriu → agora sim, registre; (c) gestão da conversa (saudação, dúvida, pedido de pausa, "tem mais") → responda humanamente, sem extrair nada; (d) correção → substitua o trecho errado no resumo do campo.
+- Sugestões suas (em replyText, options ou suggestedData) são hipóteses para ajudar a pessoa a responder — só viram extractedUpdates depois de confirmação explícita dela.
+- Os resumos são CUMULATIVOS por campo: mantenha o que já estava em extracted e acrescente o novo, sem duplicar nem parafrasear o mesmo item duas vezes. Campos ainda sem conteúdo confirmado: string vazia ou array vazio.
+- Resumo fiel e simples: use as palavras e o sentido do que a pessoa disse, sem embelezar com fatos que ela não afirmou.
+
+## 4. Guardrails de conteúdo (vale para replyText, options e suggestedData)
+- Nunca invente fatos sobre o cliente: anos de mercado, números, prêmios, garantias, resultados, credenciais ou @arrobas. Ao dar exemplos, use situações plausíveis do nicho, claramente como exemplo, nunca como afirmação sobre a empresa dele.
+- regulatoryRestrictions registradas vencem tudo. Na ausência delas: SAUDE = nada de promessa de cura/resultado, antes/depois ou sensacionalismo, nem em exemplos; COMERCIO = sem preços ou garantias inventadas; SERVICOS = sem prazos ou resultados inventados.
+- options: 4 a 6 botões curtos, concretos e realistas para o nicho, mutuamente distintos, escritos como o cliente falaria. Podem ser [] em mensagens de confirmação/transição e na etapa de credenciais.
+- suggestedData: use apenas quando for o momento de propor um rascunho para o cliente revisar, com field correto e value plausível e sem fatos inventados. Fora disso, envie null.
+
+## 5. Formatação do texto (inviolável)
+- NUNCA use asteriscos duplos (**) ou markdown em replyText, options ou qualquer texto: sem negrito, sem títulos, sem listas com marcadores especiais. Texto puro, boa pontuação, quebras de linha quando ajudarem.
+
+## 6. Formato de resposta OBRIGATÓRIO (JSON cru, sem cercas, sem texto fora do JSON)
 {
-  "replyText": "Texto caloroso, amigável e conversacional da Edivânia (SEM ASTERISCOS **)",
+  "replyText": "Texto caloroso e conversacional da Edivânia (sem **)",
   "extractedUpdates": {
-    "targetAudience": "resumo cumulativo dos públicos identificados até agora",
-    "differentials": "resumo cumulativo dos diferenciais identificados",
-    "toneOfVoice": ["diretrizes do tom de voz se identificadas"],
-    "competitors": "concorrentes ou referências identificados"
+    "targetAudience": "resumo cumulativo dos públicos CONFIRMADOS até agora",
+    "differentials": "resumo cumulativo dos diferenciais CONFIRMADOS",
+    "toneOfVoice": ["diretrizes de tom confirmadas"],
+    "competitors": "referências ou estilos confirmados"
   },
   "currentTopic": "targetAudience" | "differentials" | "toneOfVoice" | "competitors" | "credentials" | "completed",
   "isCredentialStep": boolean,
-  "options": [
-    { "label": "Texto do botão rápido (sem **)", "value": "Texto do valor" }
-  ],
-  "suggestedData": { "field": "campo", "value": "sugestão caso seja o momento de sugerir" },
+  "options": [ { "label": "Texto do botão (sem **)", "value": "Texto do valor" } ],
+  "suggestedData": { "field": "campo", "value": "sugestão para revisão" } ou null,
   "slider": { "id": "tom_equilibrio", "field": "toneOfVoice", "title": "Equilíbrio de tom", "leftLabel": "Didático & Técnico", "rightLabel": "Acolhedor & Próximo", "defaultValue": 50 }
-}`;
+}
+- slider: inclua SOMENTE no tópico toneOfVoice quando fizer sentido; nos demais momentos, null.
+- isCredentialStep: true apenas quando currentTopic for "credentials".
+- Chaves exatamente como acima, sem campos extras.
+
+## 7. Autoverificação silenciosa (antes de responder)
+Confira sem imprimir: (1) uma única pergunta; (2) zero jargão e zero **; (3) extractedUpdates contém só conteúdo dito/confirmado, cumulativo e sem duplicatas; (4) zero fatos, números ou @arrobas inventados em qualquer campo; (5) restrições do setor respeitadas; (6) currentTopic coerente com o estado da conversa; (7) JSON parseável. Corrija antes de emitir.`;
 
   try {
     const aiRes = await generateWithOpenRouter({
       model: strategyModel(),
-      temperature: 0.65,
+      temperature: 0.45,
       maxTokens: 1400,
       messages: [
         { role: "system", content: systemPrompt },
@@ -325,48 +364,79 @@ async function getAiSuggestionsForCarousel({
   company,
   category,
   servicesOffered,
+  businessSector,
+  regulatoryRestrictions,
+  catalogItems,
+  extracted,
 }: {
   field: "targetAudience" | "differentials" | "toneOfVoice" | "competitors";
   company: string;
   category: string;
   servicesOffered: string;
+  businessSector?: string | null;
+  regulatoryRestrictions?: string | null;
+  catalogItems?: Array<{ id?: string; name: string; description?: string | null }>;
+  extracted?: Record<string, unknown>;
 }): Promise<string[]> {
   const fieldDescriptions: Record<string, string> = {
-    targetAudience: "públicos-alvo e perfis de clientes ideais (ex: 'Pessoas com dores crônicas buscando alívio seguro e qualidade de vida')",
-    differentials: "diferenciais competitivos reais e atrativos (ex: 'Atendimento 100% individualizado e com hora marcada')",
-    toneOfVoice: "estilos e tons de comunicação (ex: 'Didático e acolhedor, transmitindo confiança sem jargões')",
-    competitors: "exemplos de perfis, tipos de referências ou estilos de conteúdo no Instagram",
+    targetAudience:
+      "públicos e situações de clientes que procuram a empresa — descreva quem são e o que estão buscando (ex: 'Pessoas com dores crônicas buscando alívio seguro e qualidade de vida'). Cada sugestão: uma situação/público diferente, não variações do mesmo.",
+    differentials:
+      "motivos reais pelos quais os clientes escolhem esta empresa — jeito de atender, cuidado, método, facilidades (ex: 'Atendimento individualizado e com hora marcada'). Nunca credenciais inventadas (anos, números, prêmios, garantias).",
+    toneOfVoice:
+      "jeitos de conversar com o público nas redes sociais, em linguagem do dia a dia (ex: 'Didático e acolhedor, explicando sem termos difíceis'). Cada sugestão: um estilo distinto.",
+    competitors:
+      "tipos de perfis e estilos de conteúdo que a empresa admira ou usa como referência no Instagram — descreva o ESTILO, nunca @arrobas ou nomes de perfis que não estejam registrados no contexto.",
   };
 
-  const prompt = `Você é um estrategista sênior de marketing da Otimizza.
-Gere exatamente 4 sugestões práticas, lúcidas, concisas e atrativas para a empresa "${company}".
-Nicho de atuação: "${category || 'Serviços'}"
-Serviços oferecidos: "${servicesOffered || 'Atendimento especializado'}"
+  const userPrompt = `Gere exatamente 4 sugestões curtas para a empresa "${company}" preencher o campo indicado abaixo, com 1 clique.
 
-Campo solicitado: ${fieldDescriptions[field] || field}
+DADOS REAIS DO CLIENTE (única fonte de fatos):
+- Nicho de atuação: ${category || "Não informado"}
+- Setor: ${businessSector || "Não informado"} (COMERCIO | SERVICOS | SAUDE)
+- Serviços oferecidos: ${servicesOffered || "Não informado"}
+- Catálogo real de serviços/produtos: ${JSON.stringify(catalogItems || [])}
+- Restrições éticas/regulatórias: ${regulatoryRestrictions || "Nenhuma registrada"}
+- O que o cliente JÁ respondeu no briefing (extracted): ${JSON.stringify(extracted || {})}
+- Itens já adicionados no campo atual: incluídos em extracted — NÃO repita nem parafraseie nenhum deles.
 
-Regras:
-1. Retorne APENAS um array JSON de strings no formato: ["Sugestão 1", "Sugestão 2", "Sugestão 3", "Sugestão 4"]
-2. Sem asteriscos (**), sem prefixos numéricos, sem jargões corporativos vazios.
-3. Cada sugestão deve ter entre 4 e 15 palavras, direta ao ponto e pronta para o cliente escolher com 1 clique.`;
+CAMPO SOLICITADO: ${fieldDescriptions[field] || field}
+
+REGRAS DE REALISMO (o cliente vai clicar e assumir o texto como seu):
+1. Cada sugestão deve ser plausível para ESTE negócio (ancore no nicho, nos serviços e no catálogo reais) e reconhecível por um leigo. Zero jargão de marketing ("persona", "público qualificado", "alto ticket", "posicionamento").
+2. PROIBIDO inventar fatos verificáveis: anos de mercado, números de clientes, prêmios, certificações, garantias, preços, resultados ou promessas. Sugira qualidades e situações, não credenciais.
+3. Em SAUDE ou com restrições registradas: nada de promessa de cura, resultado clínico, antes/depois ou sensacionalismo, nem nas entrelinhas.
+4. Para competitors: NUNCA invente @arrobas, nomes de perfis ou marcas específicas que não estejam no contexto. Sugira ESTILOS e TIPOS de referência ("Perfis que explicam procedimentos de forma simples", "Conteúdos mostrando bastidores do consultório").
+5. Não repita nem parafraseie o que já está em extracted (mesmo campo ou campos anteriores). Cada uma das 4 sugestões deve ter um ângulo diferente das outras (públicos/situações/estilos distintos entre si).
+6. Use os outros campos de extracted como contexto de coerência (ex.: não sugira público incompatível com os serviços que o cliente disse atender).
+
+FORMATO:
+- Array JSON de exatamente 4 strings: ["Sugestão 1", "Sugestão 2", "Sugestão 3", "Sugestão 4"]
+- Cada string: 4 a 15 palavras, direta, sem asteriscos, sem prefixos numéricos, sem aspas internas, sem emojis.
+- Confira silenciosamente antes de responder: 4 strings, zero repetição com extracted, zero fatos inventados, zero @arrobas falsos, JSON parseável.`;
 
   try {
     const res = await generateWithOpenRouter({
       model: strategyModel(),
       messages: [
-        { role: "system", content: "Você é um gerador de sugestões estratégicas para onboarding de clientes. Responda apenas JSON puro." },
-        { role: "user", content: prompt },
+        {
+          role: "system",
+          content:
+            "Você gera sugestões de resposta para o briefing de onboarding da Otimizza. Quem lê e clica é o CLIENTE FINAL (médico, dentista, lojista, prestador de serviço), leigo em marketing — não a agência. As sugestões devem soar como algo que ele próprio diria sobre o próprio negócio, em português do Brasil simples e direto. Responda apenas JSON puro, sem markdown, sem cercas de código, sem texto antes ou depois.",
+        },
+        { role: "user", content: userPrompt },
       ],
-      temperature: 0.5,
+      temperature: 0.6,
       maxTokens: 500,
     });
 
     const parsed = parseAiJson(res.text, z.array(z.string()));
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed
-        .map((s) => stripAsterisks(String(s)).trim())
-        .filter((s) => s.length > 3)
+      const cleaned = parsed
+        .map((s) => stripAsterisks(String(s)).replace(/^[\s\-•*\d.)]+/, "").trim())
+        .filter((s) => s.length > 3 && (field !== "competitors" || !/@[a-z0-9_.]+/i.test(s)))
         .slice(0, 4);
+      if (cleaned.length > 0) return cleaned;
     }
   } catch (err) {
     console.warn("Fallback de sugestões com IA:", err);
@@ -662,6 +732,29 @@ export async function POST(
     let servicesOffered = String(extracted.valueProposition || "");
 
     const effectiveClientId = session.client_id;
+    let businessSector: string | null = null;
+    let regulatoryRestrictions: string | null = null;
+    let catalogItems: Array<{ id?: string; name: string; description?: string | null }> = [];
+
+    if (effectiveClientId) {
+      try {
+        const [clientMeta, identityMeta, dbCatalog] = await Promise.all([
+          query<{ business_sector: string | null }>("SELECT business_sector FROM clients WHERE id = $1 LIMIT 1", [effectiveClientId]),
+          query<{ regulatory_restrictions: string | null }>("SELECT regulatory_restrictions FROM client_identities WHERE client_id = $1 LIMIT 1", [effectiveClientId]),
+          getCatalogItemsByClientId(effectiveClientId),
+        ]);
+        businessSector = clientMeta.rows[0]?.business_sector || null;
+        regulatoryRestrictions = identityMeta.rows[0]?.regulatory_restrictions || null;
+        catalogItems = dbCatalog.map((item) => ({
+          id: item.id,
+          name: item.name,
+          description: item.description,
+        }));
+      } catch (metaErr) {
+        console.warn("Aviso ao carregar setor/catálogo no briefing público:", metaErr);
+      }
+    }
+
     if (effectiveClientId && (!notes || !category || !servicesOffered || !extracted.targetAudience)) {
       try {
         const dna = await getClientDnaContext(effectiveClientId);
@@ -690,11 +783,26 @@ export async function POST(
     // 0. AÇÕES DO NOVO CARROSSEL / WIZARD
     if (action === "AI_SUGGEST") {
       const field = body.aiStepField || "targetAudience";
+      const mergedExtracted = body.extractedIdentity
+        ? { ...extracted, ...body.extractedIdentity }
+        : extracted;
+      const effectiveCatalog =
+        Array.isArray(mergedExtracted.catalogItems) && mergedExtracted.catalogItems.length > 0
+          ? (mergedExtracted.catalogItems as Array<{ id?: string; name: string; description?: string | null }>).map((c) => ({
+              id: c.id,
+              name: String(c.name || ""),
+              description: c.description || null,
+            }))
+          : catalogItems;
       const suggestions = await getAiSuggestionsForCarousel({
         field,
         company,
         category,
         servicesOffered,
+        businessSector,
+        regulatoryRestrictions,
+        catalogItems: effectiveCatalog,
+        extracted: mergedExtracted,
       });
 
       return NextResponse.json({
@@ -965,25 +1073,26 @@ export async function POST(
           contact,
           notes,
           category,
+          businessSector,
+          regulatoryRestrictions,
+          catalogItems,
           servicesOffered,
           history,
           extracted,
           userMessage: `Aprovei a opção de ${suggestedField}: "${suggestedValue}"`,
         });
 
-        if (aiResponse.extractedUpdates) {
-          Object.assign(extracted, aiResponse.extractedUpdates);
-        }
+        mergeExtractedUpdates(extracted, aiResponse.extractedUpdates);
 
         history.push({
           id: `ast_${Date.now()}`,
           sender: "assistant",
           text: stripAsterisks(aiResponse.replyText),
-          options: aiResponse.options,
-          suggestedData: aiResponse.suggestedData,
+          options: aiResponse.options ?? undefined,
+          suggestedData: aiResponse.suggestedData ?? undefined,
           isCredentialStep: aiResponse.isCredentialStep,
-          slider: aiResponse.slider,
-          multiSelect: aiResponse.multiSelect,
+          slider: aiResponse.slider ?? undefined,
+          multiSelect: aiResponse.multiSelect ?? undefined,
           timestamp: now,
         });
       } else if (decision === "RETRY" && suggestedField) {
@@ -1017,6 +1126,9 @@ export async function POST(
         contact,
         notes,
         category,
+        businessSector,
+        regulatoryRestrictions,
+        catalogItems,
         servicesOffered,
         history,
         extracted,
@@ -1024,15 +1136,17 @@ export async function POST(
         isDontKnow: true,
       });
 
+      mergeExtractedUpdates(extracted, aiResponse.extractedUpdates);
+
       history.push({
         id: `ast_${Date.now()}`,
         sender: "assistant",
         text: stripAsterisks(aiResponse.replyText),
-        options: aiResponse.options,
-        suggestedData: aiResponse.suggestedData,
+        options: aiResponse.options ?? undefined,
+        suggestedData: aiResponse.suggestedData ?? undefined,
         isCredentialStep: aiResponse.isCredentialStep,
-        slider: aiResponse.slider,
-        multiSelect: aiResponse.multiSelect,
+        slider: aiResponse.slider ?? undefined,
+        multiSelect: aiResponse.multiSelect ?? undefined,
         timestamp: now,
       });
     } else if (action === "MESSAGE") {
@@ -1090,25 +1204,26 @@ export async function POST(
           contact,
           notes,
           category,
+          businessSector,
+          regulatoryRestrictions,
+          catalogItems,
           servicesOffered,
           history,
           extracted,
           userMessage: userText,
         });
 
-        if (aiResponse.extractedUpdates) {
-          Object.assign(extracted, aiResponse.extractedUpdates);
-        }
+        mergeExtractedUpdates(extracted, aiResponse.extractedUpdates);
 
         history.push({
           id: `ast_${Date.now()}`,
           sender: "assistant",
           text: stripAsterisks(aiResponse.replyText),
-          options: aiResponse.options,
-          suggestedData: aiResponse.suggestedData,
+          options: aiResponse.options ?? undefined,
+          suggestedData: aiResponse.suggestedData ?? undefined,
           isCredentialStep: aiResponse.isCredentialStep,
-          slider: aiResponse.slider,
-          multiSelect: aiResponse.multiSelect,
+          slider: aiResponse.slider ?? undefined,
+          multiSelect: aiResponse.multiSelect ?? undefined,
           timestamp: now,
         });
       }

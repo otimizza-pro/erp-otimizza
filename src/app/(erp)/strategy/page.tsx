@@ -921,7 +921,7 @@ function StrategyContent() {
                           Promessa Central Detalhada (Core Promise)
                         </FieldHint>
                       </label>
-                      <IdentityAiButton clientId={activeClientId} field="valueProposition" draft={getAiDraft({ valueProposition: corePromise })} onApply={(val) => { setCorePromise(Array.isArray(val) ? val.join("\n") : val); markDirty("corePromise"); }} />
+                      <IdentityAiButton clientId={activeClientId} field="corePromise" draft={getAiDraft({ corePromise })} onApply={(val) => { setCorePromise(Array.isArray(val) ? val.join("\n") : val); markDirty("corePromise"); }} />
                     </div>
                     <textarea
                       rows={3}
@@ -1527,7 +1527,7 @@ function StrategyContent() {
                         <label className="text-xs font-semibold text-zinc-700">
                           História e Trajetória da Empresa
                         </label>
-                        <IdentityAiButton clientId={activeClientId} field="brandContext" draft={getAiDraft({ brandContext: brandHistory })} onApply={(val) => { setBrandHistory(Array.isArray(val) ? val.join("\n") : val); markDirty("brandHistory"); }} />
+                        <IdentityAiButton clientId={activeClientId} field="brandHistory" draft={getAiDraft({ brandHistory })} onApply={(val) => { setBrandHistory(Array.isArray(val) ? val.join("\n") : val); markDirty("brandHistory"); }} />
                       </div>
                       <textarea
                         rows={6}

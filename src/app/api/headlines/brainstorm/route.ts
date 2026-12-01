@@ -150,7 +150,12 @@ export async function POST(request: NextRequest) {
 
     if (action === "SUGGEST_FOCUS") {
       const clientId = uuidSchema.parse(body.clientId);
-      const res = await brainstormService.suggestFocus(clientId, body.offerName);
+      const res = await brainstormService.suggestFocus(clientId, {
+        offerName: typeof body.offerName === "string" ? body.offerName : undefined,
+        offerId: typeof body.offerId === "string" ? body.offerId : undefined,
+        macroTopicId: typeof body.macroTopicId === "string" ? body.macroTopicId : undefined,
+        microTopicId: typeof body.microTopicId === "string" ? body.microTopicId : undefined,
+      });
       return NextResponse.json({ success: true, ...res });
     }
 

@@ -142,7 +142,9 @@ async function generateSingleModel(
 
   const isClaudeOrSol = ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"].includes(model);
   const shouldDisableThinking =
-    input.disableThinking || model.startsWith("nvidia/nemotron-3.5-lightning");
+    input.disableThinking ||
+    model.startsWith("nvidia/nemotron-3.5-lightning") ||
+    (model.startsWith("deepseek/") && input.reasoningEffort !== "medium" && input.reasoningEffort !== "high");
   let tempConfig: Record<string, unknown> = {};
 
   if (input.temperature !== undefined) {
@@ -249,7 +251,7 @@ export async function generateWithOpenRouter(input: GenerateWithOpenRouterInput)
     ? [input.model]
     : [input.model, ...getAiFallbackModels().filter((m) => m !== input.model)];
 
-  const perAttemptTimeout = input.timeoutMs ?? (modelsToTry.length > 1 ? 20000 : 45000);
+  const perAttemptTimeout = input.timeoutMs ?? (modelsToTry.length > 1 ? 35000 : 45000);
   let lastError: AiGenerationError | null = null;
 
   for (let i = 0; i < modelsToTry.length; i++) {
@@ -276,9 +278,31 @@ export async function generateWithOpenRouter(input: GenerateWithOpenRouterInput)
   throw lastError ?? new AiGenerationError("AI_GENERATION_FAILED", "Todas as IAs configuradas (Time A e Time B) falharam.", 502);
 }
 
+function extractJsonCandidate(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  const objStart = trimmed.indexOf("{");
+  const arrStart = trimmed.indexOf("[");
+  const start =
+    objStart !== -1 && arrStart !== -1
+      ? Math.min(objStart, arrStart)
+      : Math.max(objStart, arrStart);
+  if (start === -1) return trimmed;
+  const openChar = trimmed[start];
+  const closeChar = openChar === "{" ? "}" : "]";
+  const end = trimmed.lastIndexOf(closeChar);
+  return end > start ? trimmed.slice(start, end + 1) : trimmed;
+}
+
 export function parseAiJson<T>(text:string, schema:z.ZodType<T>):T{
   try {
-    return schema.parse(JSON.parse(text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim()));
+    const direct = text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+    try {
+      return schema.parse(JSON.parse(direct));
+    } catch {
+      return schema.parse(JSON.parse(extractJsonCandidate(text)));
+    }
   } catch {
     throw new AiGenerationError("AI_INVALID_STRUCTURE","A IA não retornou a estrutura solicitada. Nenhum resultado foi salvo.");
   }

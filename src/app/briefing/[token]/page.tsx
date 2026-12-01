@@ -375,6 +375,15 @@ export default function PublicBriefingPage({
         body: JSON.stringify({
           action: "AI_SUGGEST",
           aiStepField: field,
+          extractedIdentity: {
+            catalogItems,
+            targetAudience: selectedAudiences.join("\n"),
+            targetAudiences: selectedAudiences,
+            differentials: selectedDifferentials.join("\n"),
+            differentialsList: selectedDifferentials,
+            toneOfVoice: selectedTones,
+            competitors: competitorsText,
+          },
         }),
       });
 

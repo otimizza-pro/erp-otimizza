@@ -37,15 +37,15 @@ export const toneSlidersSchema = z.object({
 });
 
 export const visualGuidelinesSchema = z.object({
-  aesthetic: z.string().trim().max(200).default(""),
-  allowedStyles: z.array(z.string().trim().min(1).max(120)).max(15).default([]),
-  reelsCoverStyle: z.string().trim().max(300).default(""),
-  carouselStyle: z.string().trim().max(300).default(""),
+  aesthetic: z.string().trim().max(600).default(""),
+  allowedStyles: z.array(z.string().trim().min(1).max(400)).max(20).default([]),
+  reelsCoverStyle: z.string().trim().max(500).default(""),
+  carouselStyle: z.string().trim().max(500).default(""),
   allowAiImages: z.boolean().default(false),
   notes: z.string().trim().max(2000).default(""),
 });
 
-export const featuredPersonSchema = z.object({
+export const featuredPersonObjectSchema = z.object({
   id: z.string().trim().min(1).max(100),
   name: z.string().trim().min(1).max(150),
   role: z.string().trim().max(150).default(""),
@@ -53,6 +53,18 @@ export const featuredPersonSchema = z.object({
   recordsTalkingVideo: z.boolean().default(false),
   recordsVoiceOnly: z.boolean().default(false),
 });
+
+export const featuredPersonSchema = z.union([
+  featuredPersonObjectSchema,
+  z.string().trim().min(1).max(150).transform((name) => ({
+    id: `person-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item"}`,
+    name,
+    role: "",
+    hasPhotos: true,
+    recordsTalkingVideo: true,
+    recordsVoiceOnly: false,
+  })),
+]);
 
 export const captureProfileSchema = z.object({
   featuredPeople: z.array(featuredPersonSchema).max(50).default([]),
@@ -75,7 +87,7 @@ export const momentOpennessSchema = z.object({
 });
 
 export const editorialDirectionSchema = z.object({
-  cycleObjective: z.string().trim().max(200).default(""),
+  cycleObjective: z.string().trim().max(500).default(""),
   brandDefends: z.string().trim().max(3000).default(""),
   brandCriticizes: z.string().trim().max(3000).default(""),
   toneSliders: toneSlidersSchema.default({
@@ -84,8 +96,8 @@ export const editorialDirectionSchema = z.object({
     seriousVsHumorous: 2,
     provocativeVsDiplomatic: 3,
   }),
-  mandatoryTerms: z.array(text.min(1).max(200)).max(100).default([]),
-  forbiddenWords: z.array(text.min(1).max(200)).max(100).default([]),
+  mandatoryTerms: z.array(text.min(1).max(300)).max(100).default([]),
+  forbiddenWords: z.array(text.min(1).max(300)).max(100).default([]),
   regulatoryRestrictions: z.string().trim().max(3000).default(""),
   activeChannels: z.array(z.string().trim().min(1).max(80)).min(1).max(10).default(["Instagram"]),
   visualGuidelines: visualGuidelinesSchema.default({

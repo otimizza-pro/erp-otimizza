@@ -183,7 +183,20 @@ export function normalizeDirectionState(raw: Partial<EditorialDirectionState> | 
       notes: raw.visualGuidelines?.notes || "",
     },
     captureProfile: {
-      featuredPeople: Array.isArray(raw.captureProfile?.featuredPeople) ? raw.captureProfile.featuredPeople : [],
+      featuredPeople: Array.isArray(raw.captureProfile?.featuredPeople)
+        ? raw.captureProfile.featuredPeople.map((person, idx) =>
+            typeof person === "string"
+              ? {
+                  id: `person-${idx}`,
+                  name: person,
+                  role: "",
+                  hasPhotos: true,
+                  recordsTalkingVideo: true,
+                  recordsVoiceOnly: false,
+                }
+              : person,
+          )
+        : [],
       photoAssets: Array.isArray(raw.captureProfile?.photoAssets) ? raw.captureProfile.photoAssets : [],
       videoSources: Array.isArray(raw.captureProfile?.videoSources) ? raw.captureProfile.videoSources : [],
       videoStyles: Array.isArray(raw.captureProfile?.videoStyles) ? raw.captureProfile.videoStyles : [],

@@ -763,36 +763,36 @@ export function ClientAudiencesManager({
                   <Users className="w-3.5 h-3.5 text-slate-600" />
                   1. Dados Demográficos & Perfil (Quem são)
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-zinc-700 block mb-1">
                       Idade, Gênero e Localização (Raio de atuação)
                     </label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       placeholder="Ex: 35 a 65 anos, homens e mulheres, raio de 3 a 5 km, classe A/B..."
                       value={formDemographics}
                       onChange={(e) => setFormDemographics(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y leading-relaxed"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-zinc-700 block mb-1">
                       Ocupação / Rotina / Momento
                     </label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       placeholder="Ex: Profissionais de escritório, pessoas com dor crônica, praticantes de corrida..."
                       value={formDescription}
                       onChange={(e) => setFormDescription(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y leading-relaxed"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Pilares 2 e 3: Dores e Desejos */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4">
                 <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-1.5">
                   <label className="text-xs font-bold text-amber-900 block flex items-center gap-1">
                     <Flame className="w-3.5 h-3.5 text-amber-600" />

@@ -1579,30 +1579,30 @@ function suggestFocusFallback(
   if (rawPain) {
     candidates.push({
       id: "focus-pain",
-      title: truncateContextText(`Atacar dor: ${rawPain}`, 80),
-      description: truncateContextText(`Explorar para ${audLabel} a dor "${rawPain}" conectando ao papel de ${targetOffer}, sem promessas fora do contexto.`, 300),
+      title: `Atacar dor: ${rawPain}`,
+      description: `Explorar para ${audLabel} a dor "${rawPain}" conectando ao papel de ${targetOffer}, sem promessas fora do contexto.`,
       angleId: "PAIN",
-      angleFocus: truncateContextText(rawPain, 120),
-      rationale: truncateContextText(`Dor explícita registrada para ${audLabel}.`, 300),
+      angleFocus: rawPain,
+      rationale: `Dor explícita registrada para ${audLabel}.`,
     });
   }
   if (rawObjection) {
     candidates.push({
       id: "focus-objection",
-      title: truncateContextText(`Quebrar objeção: ${rawObjection}`, 80),
-      description: truncateContextText(`Endereçar diretamente o receio "${rawObjection}" de ${audLabel} com critérios claros ligados a ${targetOffer}.`, 300),
+      title: `Quebrar objeção: ${rawObjection}`,
+      description: `Endereçar diretamente o receio "${rawObjection}" de ${audLabel} com critérios claros ligados a ${targetOffer}.`,
       angleId: "OBJECTION",
-      angleFocus: truncateContextText(rawObjection, 120),
-      rationale: truncateContextText(`Objeção real registrada no perfil de ${audLabel}.`, 300),
+      angleFocus: rawObjection,
+      rationale: `Objeção real registrada no perfil de ${audLabel}.`,
     });
   }
   if (rawDesire) {
     candidates.push({
       id: "focus-desire",
-      title: truncateContextText(`Destacar ganho: ${rawDesire}`, 80),
-      description: truncateContextText(`Mostrar como ${targetOffer} ajuda ${audLabel} a avançar rumo a "${rawDesire}" dentro dos limites reais da marca.`, 300),
+      title: `Destacar ganho: ${rawDesire}`,
+      description: `Mostrar como ${targetOffer} ajuda ${audLabel} a avançar rumo a "${rawDesire}" dentro dos limites reais da marca.`,
       angleId: "DESIRE",
-      angleFocus: truncateContextText(rawDesire, 120),
+      angleFocus: rawDesire,
       rationale: truncateContextText(`Desejo prioritário registrado para ${audLabel}.`, 300),
     });
   }

@@ -96,58 +96,63 @@ export async function POST(request: Request) {
       if (!data.audiences) {
         return NextResponse.json({ error: "Revise os públicos antes de salvar" }, { status: 400 });
       }
-      const audiencesToSave = data.audiences;
-      const added = await withTransaction(async (client) => {
-        const owner = await client.query("SELECT id FROM clients WHERE id=$1 FOR UPDATE", [data.clientId]);
-        if (!owner.rows.length) throw new Error("Empresa não encontrada");
+      try {
+        const audiencesToSave = data.audiences;
+        const added = await withTransaction(async (client) => {
+          const owner = await client.query("SELECT id FROM clients WHERE id=$1 FOR UPDATE", [data.clientId]);
+          if (!owner.rows.length) throw new Error("Empresa não encontrada");
 
-        const validCatalogRes = await client.query<{ id: string }>(
-          "SELECT id FROM client_catalog_items WHERE client_id = $1",
-          [data.clientId],
-        );
-        const validCatalogIds = new Set(validCatalogRes.rows.map((r) => r.id));
+          const validCatalogRes = await client.query<{ id: string }>(
+            "SELECT id FROM client_catalog_items WHERE client_id = $1",
+            [data.clientId],
+          );
+          const validCatalogIds = new Set(validCatalogRes.rows.map((r) => r.id));
 
-        let count = 0;
-        for (const audience of audiencesToSave) {
-          const existing = await client.query(
-            "SELECT id FROM client_audiences WHERE client_id=$1 AND lower(trim(name))=lower(trim($2))",
-            [data.clientId, audience.name],
-          );
-          if (existing.rows.length) continue;
-
-          const inserted = await client.query<{ id: string }>(
-            `INSERT INTO client_audiences (
-               client_id, name, description, demographics, digital_behavior,
-               pain_points, desires, objections, is_default
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false)
-             RETURNING id`,
-            [
-              data.clientId,
-              audience.name,
-              audience.description,
-              audience.demographics || null,
-              audience.digitalBehavior || null,
-              audience.painPoints,
-              audience.desires,
-              audience.objections,
-            ],
-          );
-          const audienceId = inserted.rows[0].id;
-          const cleanCatalogIds = Array.from(
-            new Set((audience.catalogItemIds || []).filter((cid) => validCatalogIds.has(cid))),
-          );
-          if (cleanCatalogIds.length > 0) {
-            await client.query(
-              `INSERT INTO client_audience_catalog_items (audience_id, catalog_item_id)
-               SELECT $1, cid FROM unnest($2::uuid[]) AS cid ON CONFLICT DO NOTHING`,
-              [audienceId, cleanCatalogIds],
+          let count = 0;
+          for (const audience of audiencesToSave) {
+            const existing = await client.query(
+              "SELECT id FROM client_audiences WHERE client_id=$1 AND lower(trim(name))=lower(trim($2))",
+              [data.clientId, audience.name],
             );
+            if (existing.rows.length) continue;
+
+            const inserted = await client.query<{ id: string }>(
+              `INSERT INTO client_audiences (
+                 client_id, name, description, demographics, digital_behavior,
+                 pain_points, desires, objections, is_default
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false)
+               RETURNING id`,
+              [
+                data.clientId,
+                audience.name,
+                audience.description,
+                audience.demographics || null,
+                audience.digitalBehavior || null,
+                audience.painPoints,
+                audience.desires,
+                audience.objections,
+              ],
+            );
+            const audienceId = inserted.rows[0].id;
+            const cleanCatalogIds = Array.from(
+              new Set((audience.catalogItemIds || []).filter((cid) => validCatalogIds.has(cid))),
+            );
+            if (cleanCatalogIds.length > 0) {
+              await client.query(
+                `INSERT INTO client_audience_catalog_items (audience_id, catalog_item_id)
+                 SELECT $1, cid FROM unnest($2::uuid[]) AS cid ON CONFLICT DO NOTHING`,
+                [audienceId, cleanCatalogIds],
+              );
+            }
+            count++;
           }
-          count++;
-        }
-        return count;
-      });
-      return NextResponse.json({ success: true, added });
+          return count;
+        });
+        return NextResponse.json({ success: true, added });
+      } catch (saveError) {
+        const msg = saveError instanceof Error ? saveError.message : "Erro ao salvar públicos";
+        return NextResponse.json({ error: msg }, { status: 500 });
+      }
     }
 
     const context = await loadAiClientContext(data.clientId);

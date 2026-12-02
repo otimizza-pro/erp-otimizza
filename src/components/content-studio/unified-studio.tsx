@@ -1960,7 +1960,7 @@ function Workspace({ clientId, companyName, projectPost }: {
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <label className="text-xs font-semibold text-zinc-700 block">
                   5 Pilares Editoriais
                   <select
@@ -1986,26 +1986,46 @@ function Workspace({ clientId, companyName, projectPost }: {
 
                 <label className="text-xs font-semibold text-zinc-700 block">
                   Ângulo de Abordagem
-                  <select
-                    className={control}
-                    value={selectedLineId}
-                    onChange={(e) => {
-                      const nextLine = e.target.value;
-                      setSelectedLineId(nextLine);
-                      const matched = editorialLines.find((l) => l.id === nextLine);
-                      if (matched?.pillar_id) setSelectedPillarId(matched.pillar_id);
-                      void syncBrainstormChoicesToProjectPost({ editorialLineId: nextLine || null });
-                    }}
-                  >
-                    <option value="">Qualquer ângulo ativo</option>
-                    {editorialLines
-                      .filter((l) => !selectedPillarId || l.pillar_id === selectedPillarId)
-                      .map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {selectedPillarId ? l.theme : `${l.pillar_name} · ${l.theme}`}
-                        </option>
-                      ))}
-                  </select>
+                  {(() => {
+                    const filteredLines = editorialLines.filter((l) => !selectedPillarId || l.pillar_id === selectedPillarId);
+                    const seenThemes = new Set<string>();
+                    const uniqueLines = filteredLines.filter((l) => {
+                      const key = selectedPillarId
+                        ? l.theme.trim().toLowerCase()
+                        : `${l.pillar_id}:${l.theme.trim().toLowerCase()}`;
+                      if (seenThemes.has(key)) return false;
+                      seenThemes.add(key);
+                      return true;
+                    });
+                    const selectedLine = editorialLines.find((l) => l.id === selectedLineId);
+                    const selectedHint = selectedLine
+                      ? selectedLine.objective || selectedLine.theme
+                      : "Selecione um ângulo ativo da Linha Editorial";
+                    return (
+                      <select
+                        className={control}
+                        value={selectedLineId}
+                        title={selectedHint}
+                        onChange={(e) => {
+                          const nextLine = e.target.value;
+                          setSelectedLineId(nextLine);
+                          const matched = editorialLines.find((l) => l.id === nextLine);
+                          if (matched?.pillar_id) setSelectedPillarId(matched.pillar_id);
+                          void syncBrainstormChoicesToProjectPost({ editorialLineId: nextLine || null });
+                        }}
+                      >
+                        <option value="">Qualquer ângulo ativo</option>
+                        {uniqueLines.map((l) => {
+                          const hint = l.objective || l.theme;
+                          return (
+                            <option key={l.id} value={l.id} title={hint}>
+                              {selectedPillarId ? l.theme : `${l.pillar_name} · ${l.theme}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    );
+                  })()}
                 </label>
 
                 <label className="text-xs font-semibold text-zinc-700 block">

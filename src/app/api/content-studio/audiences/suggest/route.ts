@@ -139,9 +139,9 @@ export async function POST(request: Request) {
             );
             if (cleanCatalogIds.length > 0) {
               await client.query(
-                `INSERT INTO client_audience_catalog_items (audience_id, catalog_item_id)
-                 SELECT $1, cid FROM unnest($2::uuid[]) AS cid ON CONFLICT DO NOTHING`,
-                [audienceId, cleanCatalogIds],
+                `INSERT INTO client_audience_catalog_items (client_id, audience_id, catalog_item_id)
+                 SELECT $1, $2, cid FROM unnest($3::uuid[]) AS cid ON CONFLICT DO NOTHING`,
+                [data.clientId, audienceId, cleanCatalogIds],
               );
             }
             count++;

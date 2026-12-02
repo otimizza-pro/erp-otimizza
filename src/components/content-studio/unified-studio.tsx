@@ -2230,10 +2230,10 @@ function Workspace({ clientId, companyName, projectPost }: {
                           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
                             {BRAINSTORM_ANGLES.find((a) => a.id === path.angleId)?.label || "Ângulo"}
                           </span>
-                          <p className="text-xs font-bold text-zinc-900 group-hover:text-amber-800 line-clamp-1">
+                          <p className="text-xs font-bold text-zinc-900 group-hover:text-amber-800">
                             {path.title}
                           </p>
-                          <p className="text-[11px] text-zinc-600 line-clamp-2 leading-relaxed">
+                          <p className="text-[11px] text-zinc-600 leading-relaxed">
                             {path.description}
                           </p>
                           <span className="text-[10px] text-amber-600 font-semibold inline-block pt-1">

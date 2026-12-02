@@ -56,20 +56,25 @@ export const identityFieldPrompts = {
     instruction:
       "Gere entre 6 e 10 diretrizes concretas e observáveis de tom e estilo (cadência, vocabulário, atitude, o que fazer e o que evitar em frases reais). Derive de voice_matrix e tone_sliders, EXPANDINDO em regras de escrita — não repita literalmente os pares É/Não É já registrados. Cada diretriz deve ser verificável em um texto (ex.: 'Frases curtas e diretas; nunca mais de uma ideia por frase'), não um adjetivo vago ('tom profissional e acolhedor').",
   },
+  voiceMatrix: {
+    list: true,
+    instruction:
+      "Gere de 3 a 5 contrastes diretos para a Matriz 'É / Não É' (This, But Not That), calibrando o limite exato do tom da marca com base no nicho, arquétipo, réguas de tom e público. Cada item deve ser uma string única no formato exato 'É: <postura desejada curta> | Não é: <excesso ou clichê a evitar>' (ex.: 'É: acessível e didático | Não é: informal com gírias ou superficial'). Máximo de 14 palavras por item.",
+  },
   targetAudiences: {
     list: true,
     instruction:
-      "Gere entre 6 e 10 perfis situacionais de público, não descrições demográficas genéricas. Cada perfil: quem é + momento/situação que gera a demanda + o que busca ou valoriza ao procurar a marca. Ancore no nicho real e nas ofertas de catalogItems; perfis devem ser distintos entre si em situação ou tensão, não em faixa etária apenas.",
+      "Gere entre 6 e 10 perfis situacionais de público, não descrições demográficas genéricas. Cada perfil deve ser uma ÚNICA frase curta de NO MÁXIMO 18 palavras (até ~130 caracteres) reunindo quem é + momento/situação que gera a demanda + o que busca ao procurar a marca. Ancore no nicho real e nas ofertas de catalogItems; perfis devem ser distintos entre si em situação ou tensão, não em faixa etária apenas.",
   },
   painPoints: {
     list: true,
     instruction:
-      "Gere entre 6 e 12 dores, frustrações, medos ou tensões pré-compra do público, formuladas como o próprio público falaria (primeira pessoa ou tensão concreta). Específicas do nicho e das ofertas: proibido dor genérica sem recorte ('falta de tempo', 'medo de errar' sem contexto). São hipóteses plausíveis, nunca estatísticas ou fatos pesquisados. Cubra dores diferentes (práticas, emocionais, financeiras, de confiança), sem sobreposição semântica.",
+      "Gere entre 6 e 12 dores, frustrações, medos ou tensões pré-compra do público, formuladas como o próprio público falaria (primeira pessoa ou tensão concreta). Cada item deve ser uma ÚNICA frase curta e direta de NO MÁXIMO 18 palavras (até ~130 caracteres), sem múltiplas frases ou parágrafos. Específicas do nicho e das ofertas: proibido dor genérica sem recorte ('falta de tempo', 'medo de errar' sem contexto). São hipóteses plausíveis, nunca estatísticas ou fatos pesquisados. Cubra dores diferentes (práticas, emocionais, financeiras, de confiança), sem sobreposição semântica.",
   },
   differentials: {
     list: true,
     instruction:
-      "Gere entre 6 e 10 diferenciais competitivos, cada um sustentado por algo registrado no contexto (briefing, método, catálogo, brand_defends). Fórmula: diferencial concreto + por que importa para o público. Proibido diferencial que qualquer concorrente poderia alegar ('qualidade', 'bom atendimento') sem recorte comprovável. Se o contexto sustentar menos de 6, gere apenas os sustentáveis e liste em missing as evidências que faltam — nunca invente prova.",
+      "Gere entre 6 e 10 diferenciais competitivos, cada um sustentado por algo registrado no contexto (briefing, método, catálogo, brand_defends). Cada item deve ser uma ÚNICA frase curta e direta de NO MÁXIMO 18 palavras (até ~130 caracteres), reunindo o diferencial concreto + seu impacto prático, sem múltiplas frases ou parágrafos. Proibido diferencial que qualquer concorrente poderia alegar ('qualidade', 'bom atendimento') sem recorte comprovável. Se o contexto sustentar menos de 6, gere apenas os sustentáveis e liste em missing as evidências que faltam — nunca invente prova.",
   },
   forbiddenWords: {
     list: true,
@@ -84,7 +89,7 @@ export const identityFieldPrompts = {
   defaultCtas: {
     list: true,
     instruction:
-      "Sugira entre 6 e 10 CTAs compatíveis com ações reais do contexto (catálogo, canais e dinâmica registrados). Varie intensidade e etapa: convites leves de engajamento, ações intermediárias (salvar, comentar, enviar dúvida) e ações diretas de contato/compra. Em SAUDE ou com restrições explícitas, sem urgência agressiva, escassez fabricada ou promessa de resultado. Cada CTA deve ser uma frase pronta para uso, no tom da marca.",
+      "Sugira entre 6 e 10 CTAs compatíveis com ações reais do contexto (catálogo, canais e dinâmica registrados). Varie intensidade e etapa: convites leves de engajamento, ações intermediárias (salvar, comentar, enviar dúvida) e ações diretas de contato/compra. Em SAUDE ou com restrições explícitas, sem urgência agressiva, escassez fabricada ou promessa de resultado. Cada CTA deve ser uma ÚNICA frase curta pronta para uso (NO MÁXIMO 12 palavras), no tom da marca.",
   },
   salesObjections: {
     list: false,

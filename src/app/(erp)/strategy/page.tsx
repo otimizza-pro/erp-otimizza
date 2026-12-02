@@ -1347,15 +1347,38 @@ function StrategyContent() {
 
                   {/* Matriz "É / Não É" (This, But Not That) */}
                   <div className="pt-5 border-t border-zinc-100 space-y-3">
-                    <div>
-                      <h3 className="text-xs font-bold text-zinc-900">
-                        <FieldHint hint="Técnica de branding (This, But Not That): define o limite exato do tom para evitar textos genéricos ou exagerados pela IA.">
-                          Matriz &ldquo;É / Não É&rdquo; (This, But Not That)
-                        </FieldHint>
-                      </h3>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
-                        Defina de 3 a 5 contrastes diretos para calibrar a IA e o time (ex.: <em>É acessível</em>, mas <em>não é informal/gíria</em>).
-                      </p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-zinc-900">
+                          <FieldHint hint="Técnica de branding (This, But Not That): define o limite exato do tom para evitar textos genéricos ou exagerados pela IA.">
+                            Matriz &ldquo;É / Não É&rdquo; (This, But Not That)
+                          </FieldHint>
+                        </h3>
+                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                          Defina de 3 a 5 contrastes diretos para calibrar a IA e o time (ex.: <em>É acessível</em>, mas <em>não é informal/gíria</em>).
+                        </p>
+                      </div>
+                      <IdentityAiButton
+                        clientId={activeClientId}
+                        field="voiceMatrix"
+                        draft={getAiDraft({})}
+                        onApply={(val) => {
+                          const items = Array.isArray(val) ? val : [val];
+                          const parsed = items
+                            .map((raw) => {
+                              const [left = "", right = ""] = String(raw).split("|");
+                              return {
+                                is: left.replace(/^\s*É\s*:\s*/i, "").trim(),
+                                isNot: right.replace(/^\s*Não\s*é\s*:\s*/i, "").trim(),
+                              };
+                            })
+                            .filter((row) => row.is || row.isNot);
+                          if (parsed.length > 0) {
+                            setVoiceMatrix((prev) => [...prev, ...parsed]);
+                            markDirty("formatGuidelines");
+                          }
+                        }}
+                      />
                     </div>
 
                     {voiceMatrix.length > 0 && (

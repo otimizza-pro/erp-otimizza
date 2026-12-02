@@ -170,6 +170,13 @@ export function SocialMediaScheduleFields({
   onChange: (value: SocialMediaSchedule) => void;
   baseDate?: string;
 }) {
+  const [formatInputMode, setFormatInputMode] = useState<"count" | "percent">("count");
+  const [formatPercents, setFormatPercents] = useState<{ reels: number; staticPost: number; carousel: number }>({
+    reels: 0,
+    staticPost: 0,
+    carousel: 0,
+  });
+
   // Mês selecionado no calendário (YYYY-MM)
   const [currentMonth, setCurrentMonth] = useState<string>(() => {
     if (baseDate && /^\d{4}-\d{2}/.test(baseDate)) {
@@ -417,12 +424,53 @@ export function SocialMediaScheduleFields({
         <div className="pt-2 border-t border-zinc-200/70 space-y-3">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-900">
-                Quantidade por formato no Feed (opcional)
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-zinc-900">
+                  Quantidade por formato no Feed (opcional)
+                </span>
+                <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setFormatInputMode("count")}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      formatInputMode === "count" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-700"
+                    }`}
+                  >
+                    Qtd fixa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fc = value.formatCounts || { reels: 0, staticPost: 0, carousel: 0, stories: 0 };
+                      const total = Math.max(1, value.postsPerMonth || 1);
+                      setFormatPercents({
+                        reels: Math.round(((fc.reels || 0) / total) * 100),
+                        staticPost: Math.round(((fc.staticPost || 0) / total) * 100),
+                        carousel: Math.round(((fc.carousel || 0) / total) * 100),
+                      });
+                      setFormatInputMode("percent");
+                    }}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      formatInputMode === "percent" ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-700"
+                    }`}
+                  >
+                    % aprox.
+                  </button>
+                </div>
+              </div>
               {(() => {
                 const fc = value.formatCounts || { reels: 0, staticPost: 0, carousel: 0, stories: 0 };
                 const sum = (fc.reels || 0) + (fc.staticPost || 0) + (fc.carousel || 0);
+                if (formatInputMode === "percent") {
+                  const pctSum = formatPercents.reels + formatPercents.staticPost + formatPercents.carousel;
+                  return pctSum > 0 ? (
+                    <span className={`text-[11px] font-semibold ${pctSum === 100 ? "text-emerald-700" : "text-amber-700"}`}>
+                      Soma: {pctSum}% (≈ {sum} / {value.postsPerMonth} posts)
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-zinc-400">Deixe 0% para distribuir automaticamente</span>
+                  );
+                }
                 return sum > 0 ? (
                   <span className={`text-[11px] font-semibold ${sum === value.postsPerMonth ? "text-emerald-700" : "text-amber-700"}`}>
                     Soma Feed: {sum} / {value.postsPerMonth} posts
@@ -446,6 +494,33 @@ export function SocialMediaScheduleFields({
                   carousel: value.formatCounts?.carousel ?? 0,
                   stories: value.formatCounts?.stories ?? 0,
                 };
+                if (formatInputMode === "percent") {
+                  return (
+                    <label key={key} className="block text-[11px] font-medium text-zinc-600">
+                      {label} (%) — ≈ {currentCounts[key]}
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={formatPercents[key]}
+                        onChange={e => {
+                          const nextPct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                          const nextPercents = { ...formatPercents, [key]: nextPct };
+                          setFormatPercents(nextPercents);
+                          const total = value.postsPerMonth || 0;
+                          onChange({
+                            ...value,
+                            formatCounts: {
+                              ...currentCounts,
+                              [key]: Math.round((nextPct / 100) * total),
+                            },
+                          });
+                        }}
+                        className="mt-1 w-full h-8 px-2 bg-white border border-zinc-200 rounded-lg text-center font-mono text-xs text-zinc-900 focus:outline-none focus:border-zinc-400"
+                      />
+                    </label>
+                  );
+                }
                 return (
                   <label key={key} className="block text-[11px] font-medium text-zinc-600">
                     {label}

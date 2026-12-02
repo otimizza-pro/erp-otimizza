@@ -228,6 +228,10 @@ export function buildAutoOrganizedPostAssignments(params: {
       const remaining = Math.max(0, macroQuotas[m.id] ?? 0);
       for (let i = 0; i < remaining; i++) macroQueue.push(m.id);
     }
+    for (let i = macroQueue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [macroQueue[i], macroQueue[j]] = [macroQueue[j], macroQueue[i]];
+    }
   }
 
   const assignedByPostId = new Map<string, AutoOrganizeAssignment>();
@@ -330,10 +334,9 @@ export function buildAutoOrganizedPostAssignments(params: {
 
       const microPool = microTopics.filter((mi) => mi.macroTopicId === macroTopicId);
       if (microPool.length > 0) {
-        const sortedMicros = [...microPool].sort(
-          (a, b) => (usedMicroCounts.get(a.id) ?? 0) - (usedMicroCounts.get(b.id) ?? 0),
-        );
-        microTopicId = sortedMicros[0].id;
+        const minUsed = Math.min(...microPool.map((mi) => usedMicroCounts.get(mi.id) ?? 0));
+        const leastUsedMicros = microPool.filter((mi) => (usedMicroCounts.get(mi.id) ?? 0) === minUsed);
+        microTopicId = leastUsedMicros[Math.floor(Math.random() * leastUsedMicros.length)].id;
         usedMicroCounts.set(microTopicId, (usedMicroCounts.get(microTopicId) ?? 0) + 1);
       }
     }

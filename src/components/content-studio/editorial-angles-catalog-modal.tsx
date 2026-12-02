@@ -37,6 +37,7 @@ export function EditorialAnglesCatalogModal({
   const [roleFilter, setRoleFilter] = useState<"ALL" | Exclude<PillarFunctionRole, "CUSTOM">>("ALL");
   const [search, setSearch] = useState("");
   const [onlyCompatible, setOnlyCompatible] = useState(true);
+  const [batchBusy, setBatchBusy] = useState<string | null>(null);
 
   const activeKeys = useMemo(
     () => new Set(activeLines.map((l) => l.catalog_angle_key).filter(Boolean)),
@@ -77,6 +78,23 @@ export function EditorialAnglesCatalogModal({
       if (byName) return byName;
     }
     return pillars.find((p) => !p.archived_at);
+  };
+
+  const handleSelectAllBySector = async (sector: (typeof ALL_BUSINESS_SECTORS)[number]) => {
+    setBatchBusy(sector);
+    try {
+      for (const angle of filtered) {
+        const isActive = activeKeys.has(angle.key) || activeNames.has(angle.name.trim().toLowerCase());
+        if (isActive) continue;
+        if (!getAngleRecommendedSectors(angle.key).includes(sector)) continue;
+        const targetPillar = findTargetPillar(angle.pillarRole);
+        if (!targetPillar) continue;
+        const formats = getCompatibleFormatsForClient(angle.recommendedFormats, captureProfile);
+        await onToggleAngle(angle, targetPillar.id, formats, false);
+      }
+    } finally {
+      setBatchBusy(null);
+    }
   };
 
   return (
@@ -154,6 +172,22 @@ export function EditorialAnglesCatalogModal({
                 className="rounded-xl border border-zinc-200 bg-white pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-500"
               />
             </div>
+          </div>
+
+          <div className="flex w-full flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-200/60">
+            <span className="text-[11px] font-semibold text-zinc-500 mr-1">Selecionar todos de:</span>
+            {ALL_BUSINESS_SECTORS.map((sector) => (
+              <button
+                key={sector}
+                type="button"
+                disabled={busy || batchBusy !== null}
+                onClick={() => void handleSelectAllBySector(sector)}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Plus className="h-3 w-3" />
+                {batchBusy === sector ? `Selecionando ${BUSINESS_SECTOR_LABELS[sector]}...` : BUSINESS_SECTOR_LABELS[sector]}
+              </button>
+            ))}
           </div>
         </div>
 

@@ -28,22 +28,22 @@ const requestSchema = z.discriminatedUnion("mode", [
 const journeyEnum = z.enum(["DISCOVERY", "PROBLEM", "CONSIDERATION", "DECISION", "RETENTION"]);
 
 const microItemSchema = z.object({
-  name: z.string().trim().min(2).max(180),
-  description: z.string().trim().max(400).default(""),
-  journeyStage: journeyEnum.default("PROBLEM"),
-  targetAudienceId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(2).max(220),
+  description: z.string().trim().max(800).default(""),
+  journeyStage: journeyEnum.catch("PROBLEM"),
+  targetAudienceId: z.string().nullable().optional(),
 });
 
 const macroAiResponseSchema = z.array(
   z.object({
-    name: z.string().trim().min(2).max(140),
-    description: z.string().trim().max(400).default(""),
-    catalogItemId: z.string().uuid().nullable().optional(),
-    microTopics: z.array(microItemSchema).min(2).max(5),
+    name: z.string().trim().min(2).max(180),
+    description: z.string().trim().max(800).default(""),
+    catalogItemId: z.string().nullable().optional(),
+    microTopics: z.array(microItemSchema).min(1).max(8),
   }),
-).min(1).max(4);
+).min(1).max(8);
 
-const microAiResponseSchema = z.array(microItemSchema).min(2).max(6);
+const microAiResponseSchema = z.array(microItemSchema).min(1).max(8);
 
 export async function POST(request: NextRequest) {
   try {
